@@ -483,7 +483,12 @@ object GosuslugiMapper {
         }
     }
 
-    fun mapMarks(marks: List<EpguMarkDto>, targetStudentId: String? = null): List<MarkItem> {
+    fun mapMarks(
+        marks: List<EpguMarkDto>,
+        targetStudentId: String? = null,
+        lessonSubjectById: Map<String, String> = emptyMap(),
+        subjectNameById: Map<String, String> = emptyMap()
+    ): List<MarkItem> {
         return marks.mapNotNull { dto ->
             if (!targetStudentId.isNullOrBlank() && !dto.studentId.isNullOrBlank() &&
                 !dto.studentId.equals(targetStudentId, ignoreCase = true)
@@ -493,11 +498,16 @@ object GosuslugiMapper {
             val parsed = parseMarkValue(dto, targetStudentId)
             if (parsed.rawValue.isBlank()) return@mapNotNull null
 
+            val resolvedSubject = dto.subjectName?.takeIf { it.isNotBlank() }
+                ?: dto.lessonId?.let { lessonSubjectById[it] }
+                ?: dto.subjectId?.let { subjectNameById[it] }
+                ?: ""
+
             val numeric = parsed.numericValue ?: 0
             val markDate = extractDate(dto.markDate)
             MarkItem(
                 id = dto.marksId.orEmpty(),
-                subject = dto.subjectName.orEmpty(),
+                subject = resolvedSubject,
                 subjectId = dto.subjectId?.toLongOrNull() ?: 0L,
                 value = numeric,
                 rawValue = parsed.rawValue,
@@ -523,7 +533,13 @@ object GosuslugiMapper {
         statSubjects: List<EpguStatSubjectDto> = emptyList(),
         targetStudentId: String? = null
     ): List<SubjectSummary> {
-        val mappedMarks = mapMarks(marks, targetStudentId)
+        val lessonSubjectById = lessons
+            .filter { !it.lessonId.isNullOrBlank() && !it.subjectName.isNullOrBlank() }
+            .associate { it.lessonId!! to it.subjectName!! }
+        val subjectNameById = lessons
+            .filter { !it.subjectId.isNullOrBlank() && !it.subjectName.isNullOrBlank() }
+            .associate { it.subjectId!! to it.subjectName!! }
+        val mappedMarks = mapMarks(marks, targetStudentId, lessonSubjectById, subjectNameById)
         val markPeriodById = marks
             .filter { !it.marksId.isNullOrBlank() && !it.periodId.isNullOrBlank() }
             .associate { it.marksId!! to it.periodId!! }
