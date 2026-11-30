@@ -66,7 +66,9 @@ data class LessonScheduleItem(
     val materialsCount: Int = 0,
     val source: String? = null,
     val isControlWork: Boolean = false,
-    val lessonFormName: String? = null
+    val lessonFormName: String? = null,
+    /** Место проведения: только адрес здания (только для региона колледжа). */
+    val locationInfo: String? = null
 ) {
     val isExtraActivity: Boolean
         get() = source.equals("AE", ignoreCase = true) || source.equals("EC", ignoreCase = true)

@@ -1842,6 +1842,7 @@ class MeshMainViewModel(
                 if (detailed != null) {
                     _selectedLessonForDetails.value = lesson.copy(
                         room = if (detailed.room.isNotBlank()) detailed.room else lesson.room,
+                        locationInfo = detailed.locationInfo ?: lesson.locationInfo,
                         teacherName = if (detailed.teacherName.isNotBlank() && detailed.teacherName != "Учитель") detailed.teacherName else lesson.teacherName,
                         homework = detailed.homework ?: lesson.homework,
                         topic = detailed.topic ?: lesson.topic,
