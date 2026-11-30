@@ -665,7 +665,10 @@ class MeshMainViewModel(
                     if (jar.isEmpty()) return@runCatching null
                     val refreshed = CookieRefresh.refresh(jar)
                     val token = refreshed?.token
-                        ?: jar["aupd_token"]?.takeIf { TokenUtils.isTokenValidAndNotExpired(it) }
+                        ?: listOf("aupd_token", "auth_token", "mes_session")
+                            .firstNotNullOfOrNull { key ->
+                                jar[key]?.takeIf { TokenUtils.isTokenValidAndNotExpired(it) }
+                            }
                         ?: TokenUtils.extractValidTokenFromCookies(raw)
                     if (token.isNullOrBlank()) return@runCatching null
                     CookieRefresh.jarToJson(refreshed?.jar ?: jar) to token
