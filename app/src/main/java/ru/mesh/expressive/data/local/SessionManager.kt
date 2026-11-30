@@ -745,30 +745,10 @@ class SessionManager(context: Context) {
         get() = prefs.getString("marks_notify_last_birthday_date", null)
         set(value) = prefs.edit().putString("marks_notify_last_birthday_date", value).apply()
 
-    // --- Пользовательские кружки и ежедневное ЦДЗ ---
+    // --- Пользовательские кружки ---
     var customClubs: List<ru.mesh.expressive.data.model.CustomClubItem>
         get() = getJson("custom_clubs_json") ?: emptyList()
         set(value) = saveJson("custom_clubs_json", value)
-
-    var dailyCdzNotifyEnabled: Boolean
-        get() = prefs.getBoolean("daily_cdz_notify_enabled", false)
-        set(value) = prefs.edit().putBoolean("daily_cdz_notify_enabled", value).apply()
-
-    var dailyCdzNotifyHour: Int
-        get() = prefs.getInt("daily_cdz_notify_hour", 20)
-        set(value) = prefs.edit().putInt("daily_cdz_notify_hour", value.coerceIn(0, 23)).apply()
-
-    var dailyCdzNotifyMinute: Int
-        get() = prefs.getInt("daily_cdz_notify_minute", 0)
-        set(value) = prefs.edit().putInt("daily_cdz_notify_minute", value.coerceIn(0, 59)).apply()
-
-    var dailyCdzNotifyIfEmpty: Boolean
-        get() = prefs.getBoolean("daily_cdz_notify_if_empty", false)
-        set(value) = prefs.edit().putBoolean("daily_cdz_notify_if_empty", value).apply()
-
-    var dailyCdzLastSentDate: String?
-        get() = prefs.getString("daily_cdz_last_sent_date", null)
-        set(value) = prefs.edit().putString("daily_cdz_last_sent_date", value).apply()
 
     fun logout() {
         prefs.edit()

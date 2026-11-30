@@ -316,47 +316,6 @@ class MeshMainViewModel(
         ru.mesh.expressive.util.MarksNotificationManager.sendTestNotification(context, sessionManager)
     }
 
-    data class DailyCdzNotifyConfig(
-        val enabled: Boolean,
-        val hour: Int,
-        val minute: Int,
-        val notifyIfEmpty: Boolean
-    )
-
-    private fun readDailyCdzNotifyConfig() = DailyCdzNotifyConfig(
-        enabled = sessionManager.dailyCdzNotifyEnabled,
-        hour = sessionManager.dailyCdzNotifyHour,
-        minute = sessionManager.dailyCdzNotifyMinute,
-        notifyIfEmpty = sessionManager.dailyCdzNotifyIfEmpty
-    )
-
-    private val _dailyCdzNotifyConfig = MutableStateFlow(readDailyCdzNotifyConfig())
-    val dailyCdzNotifyConfig: StateFlow<DailyCdzNotifyConfig> = _dailyCdzNotifyConfig.asStateFlow()
-
-    fun updateDailyCdzNotifyConfig(
-        context: android.content.Context,
-        transform: (DailyCdzNotifyConfig) -> DailyCdzNotifyConfig
-    ) {
-        val next = transform(_dailyCdzNotifyConfig.value)
-        sessionManager.dailyCdzNotifyEnabled = next.enabled
-        sessionManager.dailyCdzNotifyHour = next.hour
-        sessionManager.dailyCdzNotifyMinute = next.minute
-        sessionManager.dailyCdzNotifyIfEmpty = next.notifyIfEmpty
-        _dailyCdzNotifyConfig.value = next
-        ru.mesh.expressive.util.StudyNotificationManager.ensureChannels(context)
-        ru.mesh.expressive.util.StudyNotificationManager.scheduleDailyCdzAlarm(context, sessionManager)
-    }
-
-    fun sendTestDailyCdzNotification(context: android.content.Context) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            ru.mesh.expressive.util.StudyNotificationManager.deliverDailyCdzSummary(
-                context = context,
-                sessionManager = sessionManager,
-                forceShowForTest = true
-            )
-        }
-    }
-
     private val _customClubs = MutableStateFlow(sessionManager.customClubs)
     val customClubs: StateFlow<List<ru.mesh.expressive.data.model.CustomClubItem>> = _customClubs.asStateFlow()
 

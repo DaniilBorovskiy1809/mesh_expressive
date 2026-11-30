@@ -114,23 +114,12 @@ fun SettingsScreen(
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
     val customClubs by viewModel.customClubs.collectAsState()
-    val dailyCdzConfig by viewModel.dailyCdzNotifyConfig.collectAsState()
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
             viewModel.updateMarksNotifyConfig(context) { it.copy(enabled = true) }
-        } else {
-            Toast.makeText(context, "Разрешение на уведомления не выдано", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    val cdzNotifPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            viewModel.updateDailyCdzNotifyConfig(context) { it.copy(enabled = true) }
         } else {
             Toast.makeText(context, "Разрешение на уведомления не выдано", Toast.LENGTH_SHORT).show()
         }
@@ -923,48 +912,6 @@ fun SettingsScreen(
         }
 
         } // end NOTIFICATIONS
-
-        // 5.6. Section: Ежедневный список ЦДЗ на завтра (20:00)
-        item {
-            DailyCdzNotificationSettingsSection(
-                config = dailyCdzConfig,
-                onToggleEnabled = { enable ->
-                    if (enable && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
-                        !ru.mesh.expressive.util.MarksNotificationManager.hasNotificationPermission(context)
-                    ) {
-                        cdzNotifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                        viewModel.updateDailyCdzNotifyConfig(context) { it.copy(enabled = enable) }
-                    }
-                },
-                onPickTime = {
-                    android.app.TimePickerDialog(
-                        context,
-                        { _, hour, minute ->
-                            viewModel.updateDailyCdzNotifyConfig(context) {
-                                it.copy(hour = hour, minute = minute)
-                            }
-                        },
-                        dailyCdzConfig.hour,
-                        dailyCdzConfig.minute,
-                        true
-                    ).show()
-                },
-                onToggleNotifyIfEmpty = { v ->
-                    viewModel.updateDailyCdzNotifyConfig(context) { it.copy(notifyIfEmpty = v) }
-                },
-                onSendTest = {
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
-                        !ru.mesh.expressive.util.MarksNotificationManager.hasNotificationPermission(context)
-                    ) {
-                        cdzNotifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                        viewModel.sendTestDailyCdzNotification(context)
-                        Toast.makeText(context, "Сводка ЦДЗ отправлена", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            )
-        }
 
         if (selectedSettingsTab.first == "GENERAL") {
         // 6. Section: Синхронизация и обновления
@@ -2313,61 +2260,6 @@ private fun GpaTargetScoreDialog(
         },
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
     )
-}
-
-@Composable
-fun DailyCdzNotificationSettingsSection(
-    config: MeshMainViewModel.DailyCdzNotifyConfig,
-    onToggleEnabled: (Boolean) -> Unit,
-    onPickTime: () -> Unit,
-    onToggleNotifyIfEmpty: (Boolean) -> Unit,
-    onSendTest: () -> Unit
-) {
-    val formattedTime = String.format(java.util.Locale.getDefault(), "%02d:%02d", config.hour, config.minute)
-    val totalCards = if (config.enabled) 4 else 1
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SettingsSectionHeader("Список ЦДЗ на завтра")
-        ExpressiveSegmentedCard(index = 0, count = totalCards) {
-            SettingsToggleRow(
-                icon = Icons.Rounded.Quiz,
-                title = "Напоминание о ЦДЗ в $formattedTime",
-                subtitle = "Ежедневно присылать список невыполненных ЦДЗ на завтра",
-                isChecked = config.enabled,
-                accentIcon = true,
-                onCheckedChange = onToggleEnabled
-            )
-        }
-        if (config.enabled) {
-            ExpressiveSegmentedCard(index = 1, count = totalCards) {
-                SettingsActionRow(
-                    icon = Icons.Rounded.Schedule,
-                    title = "Время отправки",
-                    subtitle = "Каждый день в $formattedTime",
-                    onClick = onPickTime
-                )
-            }
-            ExpressiveSegmentedCard(index = 2, count = totalCards) {
-                SettingsToggleRow(
-                    icon = Icons.Rounded.DoneAll,
-                    title = "Уведомлять, если ЦДЗ нет",
-                    subtitle = "Присылать сообщение, даже когда на завтра ЦДЗ не задано",
-                    isChecked = config.notifyIfEmpty,
-                    onCheckedChange = onToggleNotifyIfEmpty
-                )
-            }
-            ExpressiveSegmentedCard(index = 3, count = totalCards) {
-                FilledTonalButton(
-                    onClick = onSendTest,
-                    shape = PillShape,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.Quiz, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Проверить уведомление о ЦДЗ")
-                }
-            }
-        }
-    }
 }
 
 @Composable
