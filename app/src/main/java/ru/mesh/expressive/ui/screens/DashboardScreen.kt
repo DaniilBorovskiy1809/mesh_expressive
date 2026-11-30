@@ -61,12 +61,18 @@ fun DashboardScreen(
     val activeGpa by viewModel.activeGpa.collectAsState()
     val epguSyncError by viewModel.epguSyncError.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
+    val customClubs by viewModel.customClubs.collectAsState()
 
-    val filteredToday = remember(scheduleToday, hideExtraActivities) {
-        if (hideExtraActivities) scheduleToday.filterNot { it.isExtraActivity } else scheduleToday
+    val todayIso = remember { java.time.LocalDate.now().toString() }
+    val tomorrowIso = remember { java.time.LocalDate.now().plusDays(1).toString() }
+
+    val filteredToday = remember(scheduleToday, hideExtraActivities, customClubs, todayIso) {
+        val base = if (hideExtraActivities) scheduleToday.filterNot { it.isExtraActivity } else scheduleToday
+        ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(base, todayIso, customClubs)
     }
-    val filteredTomorrow = remember(scheduleTomorrow, hideExtraActivities) {
-        if (hideExtraActivities) scheduleTomorrow.filterNot { it.isExtraActivity } else scheduleTomorrow
+    val filteredTomorrow = remember(scheduleTomorrow, hideExtraActivities, customClubs, tomorrowIso) {
+        val base = if (hideExtraActivities) scheduleTomorrow.filterNot { it.isExtraActivity } else scheduleTomorrow
+        ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(base, tomorrowIso, customClubs)
     }
 
     DashboardContent(

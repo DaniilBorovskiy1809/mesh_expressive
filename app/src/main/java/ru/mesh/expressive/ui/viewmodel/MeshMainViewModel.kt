@@ -316,6 +316,86 @@ class MeshMainViewModel(
         ru.mesh.expressive.util.MarksNotificationManager.sendTestNotification(context, sessionManager)
     }
 
+    data class DailyCdzNotifyConfig(
+        val enabled: Boolean,
+        val hour: Int,
+        val minute: Int,
+        val notifyIfEmpty: Boolean
+    )
+
+    private fun readDailyCdzNotifyConfig() = DailyCdzNotifyConfig(
+        enabled = sessionManager.dailyCdzNotifyEnabled,
+        hour = sessionManager.dailyCdzNotifyHour,
+        minute = sessionManager.dailyCdzNotifyMinute,
+        notifyIfEmpty = sessionManager.dailyCdzNotifyIfEmpty
+    )
+
+    private val _dailyCdzNotifyConfig = MutableStateFlow(readDailyCdzNotifyConfig())
+    val dailyCdzNotifyConfig: StateFlow<DailyCdzNotifyConfig> = _dailyCdzNotifyConfig.asStateFlow()
+
+    fun updateDailyCdzNotifyConfig(
+        context: android.content.Context,
+        transform: (DailyCdzNotifyConfig) -> DailyCdzNotifyConfig
+    ) {
+        val next = transform(_dailyCdzNotifyConfig.value)
+        sessionManager.dailyCdzNotifyEnabled = next.enabled
+        sessionManager.dailyCdzNotifyHour = next.hour
+        sessionManager.dailyCdzNotifyMinute = next.minute
+        sessionManager.dailyCdzNotifyIfEmpty = next.notifyIfEmpty
+        _dailyCdzNotifyConfig.value = next
+        ru.mesh.expressive.util.StudyNotificationManager.ensureChannels(context)
+        ru.mesh.expressive.util.StudyNotificationManager.scheduleDailyCdzAlarm(context, sessionManager)
+    }
+
+    fun sendTestDailyCdzNotification(context: android.content.Context) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            ru.mesh.expressive.util.StudyNotificationManager.deliverDailyCdzSummary(
+                context = context,
+                sessionManager = sessionManager,
+                forceShowForTest = true
+            )
+        }
+    }
+
+    private val _customClubs = MutableStateFlow(sessionManager.customClubs)
+    val customClubs: StateFlow<List<ru.mesh.expressive.data.model.CustomClubItem>> = _customClubs.asStateFlow()
+
+    fun saveCustomClub(club: ru.mesh.expressive.data.model.CustomClubItem) {
+        val cleaned = club.copy(
+            title = club.title.trim(),
+            startTime = club.startTime.trim().ifBlank { "16:50" },
+            endTime = club.endTime.trim(),
+            room = club.room.trim(),
+            teacher = club.teacher.trim()
+        )
+        if (cleaned.title.isBlank() || cleaned.daysOfWeek.isEmpty()) return
+        val current = _customClubs.value.toMutableList()
+        val existingIdx = current.indexOfFirst { it.id == cleaned.id }
+        if (existingIdx >= 0) {
+            current[existingIdx] = cleaned
+        } else {
+            current.add(cleaned)
+        }
+        sessionManager.customClubs = current
+        _customClubs.value = current
+    }
+
+    fun deleteCustomClub(clubId: String) {
+        val updated = _customClubs.value.filterNot { it.id == clubId }
+        sessionManager.customClubs = updated
+        _customClubs.value = updated
+    }
+
+    fun toggleCustomClubEnabled(clubId: String, enabled: Boolean) {
+        val updated = _customClubs.value.map {
+            if (it.id == clubId) it.copy(isEnabled = enabled) else it
+        }
+        sessionManager.customClubs = updated
+        _customClubs.value = updated
+    }
+
+    fun isCollegeModeActive(): Boolean = isCollegeRegion.value || sessionManager.epguIsCollege
+
     private val _ratingPeriodMode = MutableStateFlow(RatingPeriodMode.YEAR)
     val ratingPeriodMode: StateFlow<RatingPeriodMode> = _ratingPeriodMode.asStateFlow()
 
