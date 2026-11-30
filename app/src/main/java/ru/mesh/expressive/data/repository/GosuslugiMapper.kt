@@ -485,7 +485,9 @@ object GosuslugiMapper {
 
     fun mapMarks(marks: List<EpguMarkDto>, targetStudentId: String? = null): List<MarkItem> {
         return marks.mapNotNull { dto ->
-            if (!targetStudentId.isNullOrBlank() && !dto.studentId.isNullOrBlank() && dto.studentId != targetStudentId) {
+            if (!targetStudentId.isNullOrBlank() && !dto.studentId.isNullOrBlank() &&
+                !dto.studentId.equals(targetStudentId, ignoreCase = true)
+            ) {
                 return@mapNotNull null
             }
             val parsed = parseMarkValue(dto, targetStudentId)
@@ -578,10 +580,12 @@ object GosuslugiMapper {
                 val targetPeriodId = p.periodId?.takeIf { it.isNotBlank() }
                 val pMarks = subjMarks.filter { m ->
                     val markPeriodId = markPeriodById[m.id]
+                    val dateMatches = (start.isBlank() || m.date >= start) && (end.isBlank() || m.date <= end)
                     if (targetPeriodId != null && markPeriodId != null) {
-                        markPeriodId == targetPeriodId
+                        markPeriodId == targetPeriodId ||
+                            (m.date.isNotBlank() && start.isNotBlank() && end.isNotBlank() && dateMatches)
                     } else {
-                        (start.isBlank() || m.date >= start) && (end.isBlank() || m.date <= end)
+                        dateMatches
                     }
                 }
                 val pValid = pMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
@@ -589,7 +593,9 @@ object GosuslugiMapper {
                     val w = pValid.sumOf { it.weight }
                     if (w > 0.0) pValid.sumOf { it.effectiveValue * it.weight } / w
                     else pValid.map { it.effectiveValue }.average()
-                } else 0.0
+                } else {
+                    p.recentPlan?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
+                }
 
                 val num = p.periodNum ?: 1
                 val title = p.periodTypeValue?.takeIf { it.isNotBlank() }?.let { "$num $it" } ?: "$num четверть"
