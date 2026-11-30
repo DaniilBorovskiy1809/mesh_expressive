@@ -44,6 +44,26 @@ class HomeworkMaterialsParserTest {
     }
 
     @Test
+    fun `mergeHomeworkLists keeps repeated homework on different dates`() {
+        val repeated = listOf("2026-11-27", "2026-12-01").mapIndexed { index, date ->
+            HomeworkItem(
+                id = "hw_$index",
+                homeworkEntryStudentId = 100L + index,
+                subject = "Алгебра",
+                description = "файл",
+                rawTargetDate = date,
+                rawDueDate = date,
+                isDone = true
+            )
+        }
+
+        val merged = mergeHomeworkLists(repeated, emptyList())
+
+        assertEquals(2, merged.size)
+        assertEquals(setOf("2026-11-27", "2026-12-01"), merged.map { it.rawTargetDate }.toSet())
+    }
+
+    @Test
     fun `mergeHomeworkLists preserves hasDigitalTest and lessonId across duplicates`() {
         val primary = listOf(
             HomeworkItem(

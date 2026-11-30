@@ -59,7 +59,7 @@ import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 
 enum class AuthScreenState {
-    WELCOME_LANDING, WEBVIEW_LOGIN, OAUTH_WAITING, MANUAL_TOKEN
+    WELCOME_LANDING, WEBVIEW_LOGIN, OAUTH_WAITING, MANUAL_TOKEN, QR_LOGIN, COOKIE_LOGIN
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,6 +71,7 @@ fun AuthScreen(
     val context = LocalContext.current
     var screenState by rememberSaveable { mutableStateOf(AuthScreenState.WELCOME_LANDING) }
     var manualToken by remember { mutableStateOf("") }
+    var cookieInput by remember { mutableStateOf("") }
     var showHowItWorksDialog by remember { mutableStateOf(false) }
 
     val isOAuthLoading by viewModel.isOAuthLoading.collectAsState()
@@ -91,6 +92,8 @@ fun AuthScreen(
                                 AuthScreenState.WEBVIEW_LOGIN,
                                 AuthScreenState.OAUTH_WAITING -> if (selectedRegion.usesMosRuOAuth) "Вход через mos.ru" else "Вход: ${selectedRegion.shortName}"
                                 AuthScreenState.MANUAL_TOKEN -> "Импорт токена"
+                                AuthScreenState.QR_LOGIN -> "Вход по QR-ссылке"
+                                AuthScreenState.COOKIE_LOGIN -> "Вход по cookies"
                                 else -> "Вход в МЭШ"
                             },
                             fontWeight = FontWeight.Bold
@@ -160,6 +163,8 @@ fun AuthScreen(
                                 screenState = AuthScreenState.OAUTH_WAITING
                                 viewModel.startOAuthLogin(context, useEsia = false)
                             },
+                            onQrLoginClick = { screenState = AuthScreenState.QR_LOGIN },
+                            onCookieLoginClick = { screenState = AuthScreenState.COOKIE_LOGIN },
                             onContinueDemoClick = onAuthSuccess
                         )
                     }
@@ -256,6 +261,95 @@ fun AuthScreen(
                                         enabled = manualToken.isNotBlank()
                                     ) {
                                         Text("Авторизоваться")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    AuthScreenState.QR_LOGIN -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            QrLoginPanel(
+                                savedCookies = viewModel.sessionManager.authCookies,
+                                onToken = { token, jar ->
+                                    viewModel.completeQrLogin(token, jar)
+                                    onAuthSuccess()
+                                },
+                                onError = { }
+                            )
+                        }
+                    }
+
+                    AuthScreenState.COOKIE_LOGIN -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = ExpressiveCardShape,
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                )
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Text(
+                                        text = "Вход по cookies",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Вставьте JSON с cookies или строку вида aupd_token=…; session-cookie=…",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    OutlinedTextField(
+                                        value = cookieInput,
+                                        onValueChange = { cookieInput = it },
+                                        label = { Text("Cookies МЭШ") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        minLines = 4,
+                                        maxLines = 8
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Button(
+                                        onClick = {
+                                            viewModel.loginWithCookies(cookieInput) { ok, _ ->
+                                                if (ok) onAuthSuccess()
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = PillShape,
+                                        enabled = cookieInput.isNotBlank() && !isOAuthLoading
+                                    ) {
+                                        if (isOAuthLoading) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        } else {
+                                            Text("Войти по cookies")
+                                        }
+                                    }
+                                    oAuthError?.let {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = it,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
                                     }
                                 }
                             }
@@ -508,6 +602,8 @@ private fun WelcomeLandingView(
     onSelectRegionClick: () -> Unit,
     onLoginPrimaryClick: () -> Unit,
     onLoginKauthClick: () -> Unit,
+    onQrLoginClick: () -> Unit,
+    onCookieLoginClick: () -> Unit,
     onContinueDemoClick: () -> Unit
 ) {
     Column(
@@ -672,6 +768,28 @@ private fun WelcomeLandingView(
                         fontWeight = FontWeight.Medium
                     )
                 }
+            }
+
+            OutlinedButton(
+                onClick = onQrLoginClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = PillShape
+            ) {
+                Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Войти по QR-ссылке", style = MaterialTheme.typography.bodyLarge)
+            }
+
+            TextButton(
+                onClick = onCookieLoginClick,
+                modifier = Modifier.fillMaxWidth(),
+                shape = PillShape
+            ) {
+                Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Войти по cookies", style = MaterialTheme.typography.bodyMedium)
             }
 
             TextButton(
@@ -1252,6 +1370,8 @@ private fun AuthWelcomeMoscowPreview() {
                 onSelectRegionClick = {},
                 onLoginPrimaryClick = {},
                 onLoginKauthClick = {},
+                onQrLoginClick = {},
+                onCookieLoginClick = {},
                 onContinueDemoClick = {}
             )
         }
@@ -1268,6 +1388,8 @@ private fun AuthWelcomeRegionPreview() {
                 onSelectRegionClick = {},
                 onLoginPrimaryClick = {},
                 onLoginKauthClick = {},
+                onQrLoginClick = {},
+                onCookieLoginClick = {},
                 onContinueDemoClick = {}
             )
         }

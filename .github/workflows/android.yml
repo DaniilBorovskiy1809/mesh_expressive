@@ -1,0 +1,74 @@
+name: Android build
+
+on:
+  push:
+    branches:
+      - 'fix/**'
+      - 'feature/**'
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run JVM tests and build debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --warning-mode all testDebugUnitTest assembleDebug
+
+      - name: Prepare APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk "mesh-expressive-${GITHUB_REF_NAME}-${GITHUB_RUN_NUMBER}.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesh-expressive-debug
+          path: mesh-expressive-*.apk
+          if-no-files-found: error
+
+      - name: Publish fork pre-release
+        if: github.ref != 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: expressive-preview-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Mesh Expressive preview ${{ github.run_number }}
+          body: |
+            Debug-сборка форка ветки `${{ github.ref_name }}`.
+
+            - QR-вход с показом QR-ссылки;
+            - вход по cookies и обновление токена по cookie-jar;
+            - исправлена склейка повторяющихся ДЗ на разные даты.
+          prerelease: true
+          generate_release_notes: true
+          files: mesh-expressive-*.apk
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -155,7 +155,12 @@ internal fun mergeHomeworkLists(
 ): List<HomeworkItem> {
     val merged = linkedMapOf<String, HomeworkItem>()
     (primaryHwList + extraHwList).forEach { item ->
-        val key = "${item.subject}_${item.description.trim()}"
+        // A homework can repeat the same subject and text on several dates
+        // (e.g. a weekly task). The date is part of the identity: without it
+        // all repetitions collapse into the first one and disappear from
+        // "today"/"tomorrow" filters.
+        val dateKey = item.rawTargetDate.ifBlank { item.rawDueDate }.trim()
+        val key = "${item.subject}_${item.description.trim()}_$dateKey"
         val existing = merged[key]
         if (existing == null) {
             merged[key] = item

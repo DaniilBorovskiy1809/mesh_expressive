@@ -126,6 +126,18 @@ class SessionManager(context: Context) {
         get() = prefs.getString("auth_token", null)
         set(value) = prefs.edit().putString("auth_token", value).apply()
 
+    /**
+     * Cookie jar from QR/cookie login. Kept so an expired `aupd_token` can be
+     * exchanged for a fresh one without asking the user to scan another QR.
+     */
+    var authCookies: String?
+        get() = prefs.getString("auth_cookies", null)
+        set(value) {
+            prefs.edit().apply {
+                if (value.isNullOrBlank()) remove("auth_cookies") else putString("auth_cookies", value)
+            }.apply()
+        }
+
     var jwtToken: String?
         get() = authToken
         set(value) { authToken = value }
@@ -753,6 +765,7 @@ class SessionManager(context: Context) {
     fun logout() {
         prefs.edit()
             .remove("auth_token")
+            .remove("auth_cookies")
             .remove("profile_id")
             .remove("person_id")
             .remove("student_id")

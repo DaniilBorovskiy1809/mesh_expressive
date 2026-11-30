@@ -11,9 +11,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 import java.util.Locale
+import ru.mesh.expressive.data.local.CookieRefresh
 import ru.mesh.expressive.data.local.SessionManager
+import ru.mesh.expressive.data.local.TokenUtils
 import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.data.remote.AttestationResponseDTO
 import ru.mesh.expressive.data.remote.GitHubReleaseInfo
@@ -641,6 +645,67 @@ class MeshMainViewModel(
         _authWebViewUrl.value = null
     }
 
+    /** Called by the QR panel after a successful scan. */
+    fun completeQrLogin(token: String, jar: Map<String, String>) {
+        sessionManager.authCookies = CookieRefresh.jarToJson(jar)
+        saveAuthToken(token)
+    }
+
+    /**
+     * Imports a cookie jar (JSON object or `name=value; ...` header) and either
+     * extracts a valid `aupd_token` or renews it through the OAuth cookie flow.
+     */
+    fun loginWithCookies(raw: String, onResult: (Boolean, String?) -> Unit = { _, _ -> }) {
+        _isOAuthLoading.value = true
+        _oAuthError.value = null
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val jar = CookieRefresh.parseJar(raw)
+                    if (jar.isEmpty()) return@runCatching null
+                    val refreshed = CookieRefresh.refresh(jar)
+                    val token = refreshed?.token
+                        ?: jar["aupd_token"]?.takeIf { TokenUtils.isTokenValidAndNotExpired(it) }
+                        ?: TokenUtils.extractValidTokenFromCookies(raw)
+                    if (token.isNullOrBlank()) return@runCatching null
+                    CookieRefresh.jarToJson(refreshed?.jar ?: jar) to token
+                }.getOrNull()
+            }
+            _isOAuthLoading.value = false
+            if (result == null) {
+                val message = "Cookies не содержат действующий токен МЭШ"
+                _oAuthError.value = message
+                onResult(false, message)
+            } else {
+                sessionManager.authCookies = result.first
+                saveAuthToken(result.second)
+                onResult(true, null)
+            }
+        }
+    }
+
+    private fun tryCookieRefreshOrFail() {
+        val raw = sessionManager.authCookies
+        if (raw.isNullOrBlank()) {
+            onTokenRefreshFailed()
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val jar = CookieRefresh.parseJar(raw)
+                    CookieRefresh.refresh(jar)
+                }.getOrNull()
+            }
+            if (result != null) {
+                sessionManager.authCookies = CookieRefresh.jarToJson(result.jar)
+                onTokenRefreshSuccess(result.token)
+            } else {
+                onTokenRefreshFailed()
+            }
+        }
+    }
+
     private val _isTokenRefreshing = MutableStateFlow(false)
     val isTokenRefreshing: StateFlow<Boolean> = _isTokenRefreshing.asStateFlow()
 
@@ -670,10 +735,10 @@ class MeshMainViewModel(
                 if (safeToken != null) {
                     onTokenRefreshSuccess(safeToken)
                 } else {
-                    onTokenRefreshFailed()
+                    tryCookieRefreshOrFail()
                 }
             }.onFailure {
-                onTokenRefreshFailed()
+                tryCookieRefreshOrFail()
             }
         }
     }
