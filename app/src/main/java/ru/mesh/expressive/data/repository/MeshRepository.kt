@@ -4553,6 +4553,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                 val t = b.teacher
                 val teacherName = "${t?.lastName.orEmpty()} ${t?.firstName.orEmpty()} ${t?.middleName.orEmpty()}".trim()
                 val roomStr = listOfNotNull(b.roomNumber?.takeIf { it.isNotBlank() }?.let { "Каб. $it" }, b.roomName).joinToString(" • ")
+                // «Место проведения»: только адрес здания и только для региона колледжа
+                val locationInfoStr = if (sessionManager.selectedRegionId == RegionRegistry.REGION_MOSCOW_COLLEGE) b.buildingName?.trim()?.takeIf { it.isNotEmpty() } else null
                 val hw = deduplicateHomeworkText(b.lessonHomeworks?.firstOrNull()?.homework)
                 val mappedMarks = b.marks.orEmpty().map { m ->
                     val rawStr = m.value?.trim().orEmpty()
@@ -4811,6 +4813,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                     startTime = "",
                     endTime = "",
                     room = roomStr,
+                    locationInfo = locationInfoStr,
                     teacherName = teacherName.ifBlank { "Учитель" },
                     mark = markVal,
                     rawMark = rawMarkStr,
@@ -5733,6 +5736,17 @@ class MeshRepository(val sessionManager: SessionManager) {
                     targetStudentId = studentId
                 )
             } else emptyList()
+
+            val sampleMark = marks.firstOrNull()
+            val dmMarksInfo = dmList.filter { it.objType == marksObjType }
+                .joinToString(",") { "${it.intervalId}:${it.dataStatus}:${it.data?.size ?: 0}" }
+            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                "EPGU_MARKS",
+                "raw=${marks.size}, pMarks=${periodMarks.size}, sum=${summaries.size}, mapped=${summaries.sumOf { it.marks.size }}, dm=[$dmMarksInfo]" +
+                    if (sampleMark != null) {
+                        ", sample(subj=${sampleMark.subjectName}, date=${sampleMark.markDate}, pid=${sampleMark.periodId}, lid=${sampleMark.lessonId}, v1=${sampleMark.markValue1}, tests=${sampleMark.studentsTest?.size ?: 0}, sidOk=${sampleMark.studentId.isNullOrBlank() || sampleMark.studentId.equals(studentId, ignoreCase = true)})"
+                    } else ""
+            )
 
             val validAvgs = summaries.map { it.averageMark }.filter { it > 0.0 }
             val overallGpa = if (validAvgs.isNotEmpty()) validAvgs.average() else _studentProfile.value.gpa
