@@ -337,14 +337,25 @@ object GosuslugiMapper {
             .groupBy { extractDate(it.startDatetime) }
 
         val result = mutableListOf<LessonScheduleItem>()
-        for ((date, dayLessons) in groupedByDate) {
-            dayLessons.forEachIndexed { index, dto ->
+        for ((date, rawDayLessons) in groupedByDate) {
+            val dedupedGroups = rawDayLessons.groupBy { dto ->
+                Triple(
+                    extractTime(dto.startDatetime),
+                    extractTime(dto.endDatetime),
+                    dto.subjectName.orEmpty().trim().lowercase()
+                )
+            }.values.toList()
+
+            dedupedGroups.forEachIndexed { index, groupDtos ->
+                val dto = groupDtos.firstOrNull { !it.lessonId.isNullOrBlank() && (!marksByLesson[it.lessonId].isNullOrEmpty() || !hwByLesson[it.lessonId].isNullOrEmpty()) }
+                    ?: groupDtos.first()
+                val allLessonIds = groupDtos.mapNotNull { it.lessonId?.takeIf(String::isNotBlank) }.distinct()
                 val lessonId = dto.lessonId.orEmpty()
-                val lessonMarks = marksByLesson[lessonId].orEmpty()
+                val lessonMarks = allLessonIds.flatMap { marksByLesson[it].orEmpty() }
                 val firstMark = lessonMarks.firstOrNull()
                 val parsedMark = parseMarkValue(firstMark)
 
-                val lessonHws = hwByLesson[lessonId].orEmpty()
+                val lessonHws = allLessonIds.flatMap { hwByLesson[it].orEmpty() }
                 val hwText = lessonHws
                     .flatMap { it.description.orEmpty().lines() }
                     .map { it.replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim() }
