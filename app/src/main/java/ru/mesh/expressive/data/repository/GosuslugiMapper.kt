@@ -489,8 +489,10 @@ object GosuslugiMapper {
         lessonSubjectById: Map<String, String> = emptyMap(),
         subjectNameById: Map<String, String> = emptyMap()
     ): List<MarkItem> {
+        val filterByStudentId = !targetStudentId.isNullOrBlank() &&
+            marks.any { it.studentId.equals(targetStudentId, ignoreCase = true) }
         return marks.mapNotNull { dto ->
-            if (!targetStudentId.isNullOrBlank() && !dto.studentId.isNullOrBlank() &&
+            if (filterByStudentId && !dto.studentId.isNullOrBlank() &&
                 !dto.studentId.equals(targetStudentId, ignoreCase = true)
             ) {
                 return@mapNotNull null
