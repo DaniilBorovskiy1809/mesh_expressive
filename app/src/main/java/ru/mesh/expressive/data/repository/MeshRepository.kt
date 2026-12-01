@@ -1160,11 +1160,75 @@ class MeshRepository(val sessionManager: SessionManager) {
                     _eventsFeed.value = list
                     sessionManager.cachedEventsFeed = list
                 }
+            } else {
+                val fallback = buildLocalEventsFeedFallback()
+                if (fallback.isNotEmpty() && _eventsFeed.value.isEmpty()) {
+                    _eventsFeed.value = fallback
+                    sessionManager.cachedEventsFeed = fallback
+                }
             }
         } catch (_: Exception) {
+            val fallback = buildLocalEventsFeedFallback()
+            if (fallback.isNotEmpty() && _eventsFeed.value.isEmpty()) {
+                _eventsFeed.value = fallback
+                sessionManager.cachedEventsFeed = fallback
+            }
         } finally {
             _isEventsFeedLoading.value = false
         }
+    }
+
+    private fun buildLocalEventsFeedFallback(): List<FeedEventItem> {
+        val items = mutableListOf<FeedEventItem>()
+        _subjectSummaries.value.forEach { subj ->
+            subj.marks.forEach { m ->
+                val dt = m.createdAt?.takeIf { it.isNotBlank() } ?: m.date
+                val markStr = m.rawValue.ifBlank { m.value.toString() }
+                val desc = buildString {
+                    if (!m.controlFormName.isNullOrBlank()) append("${m.controlFormName}. ")
+                    append(if (m.isPoint) "Выставлена точка" else "Получена оценка")
+                    if (!m.comment.isNullOrBlank()) append(" (${m.comment})")
+                }
+                items.add(
+                    FeedEventItem(
+                        id = "local_mark_${m.id}_${subj.subjectId}",
+                        eventType = "create_mark",
+                        category = "Оценка",
+                        actionLabel = "Добавлено",
+                        subjectName = m.subject.ifBlank { subj.subject },
+                        teacherName = "",
+                        datetime = dt,
+                        formattedTime = formatFeedEventDateTime(dt),
+                        description = desc,
+                        markValue = markStr,
+                        markWeight = m.weight,
+                        isPoint = m.isPoint,
+                        controlFormName = m.controlFormName
+                    )
+                )
+            }
+        }
+        _homeworkList.value.forEach { hw ->
+            val dt = hw.createdAt?.takeIf { it.isNotBlank() }
+                ?: hw.assignedDate.ifBlank { hw.rawTargetDate.ifBlank { hw.date } }
+            items.add(
+                FeedEventItem(
+                    id = "local_hw_${hw.id}",
+                    eventType = "create_homework",
+                    category = "Задание",
+                    actionLabel = "Добавлено",
+                    subjectName = hw.subject.ifBlank { "Предмет" },
+                    teacherName = "",
+                    datetime = dt,
+                    formattedTime = formatFeedEventDateTime(dt),
+                    description = hw.description.ifBlank { "Домашнее задание" },
+                    preparedForDate = hw.rawTargetDate.takeIf { it.isNotBlank() }
+                )
+            )
+        }
+        return items
+            .sortedByDescending { it.datetime }
+            .take(60)
     }
 
     suspend fun refreshAeGroups() = withContext(Dispatchers.IO) {
