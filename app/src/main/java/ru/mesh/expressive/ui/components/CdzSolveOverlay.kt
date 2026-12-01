@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,12 +60,15 @@ fun CdzSolveOverlay(viewModel: MeshMainViewModel) {
                     ),
                 )
 
-                Surface(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .blockOverlayInput(),
-                    color = MaterialTheme.colorScheme.background,
-                ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Непрозрачный слой позади решателя: ловит касания вне
+                    // контента и не мешает прокрутке заданий внутри экрана.
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .blockOverlayInput(),
+                        color = MaterialTheme.colorScheme.background,
+                    ) {}
                     CdzNativeScreen(
                         viewModel = solveViewModel,
                         onClose = { viewModel.closeCdzSolve() },

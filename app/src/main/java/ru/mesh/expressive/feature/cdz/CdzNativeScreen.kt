@@ -113,6 +113,7 @@ fun CdzNativeScreen(
     BackHandler { requestClose() }
 
     Scaffold(
+        modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(

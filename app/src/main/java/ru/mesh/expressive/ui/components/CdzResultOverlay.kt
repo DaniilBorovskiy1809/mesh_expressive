@@ -54,13 +54,17 @@ fun CdzResultOverlay(viewModel: MeshMainViewModel) {
     if (!state.visible) return
 
     BackHandler { viewModel.closeCdzResult() }
-    Surface(
-        modifier = Modifier
-            .fillMaxSize()
-            .blockOverlayInput(),
-        color = MaterialTheme.colorScheme.background
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Слой позади результата: ловит касания вне контента и не мешает
+        // прокрутке списка заданий.
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .blockOverlayInput(),
+            color = MaterialTheme.colorScheme.background
+        ) {}
         Scaffold(
+            modifier = Modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 TopAppBar(
