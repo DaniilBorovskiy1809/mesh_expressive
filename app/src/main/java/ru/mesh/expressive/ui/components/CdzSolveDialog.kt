@@ -29,7 +29,7 @@ fun CdzSolveDialog(viewModel: MeshMainViewModel) {
 
     val context = LocalContext.current
     val application = (context.applicationContext as? Application)
-        ?: MeshApplication.appContext
+        ?: (MeshApplication.appContext as? Application)
         ?: return
 
     val solveViewModel: CdzSolveViewModel = viewModel(
