@@ -257,9 +257,38 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                         val isControlWork = lesson.isControlWork ||
                             lesson.lessonFormName?.contains("Контрольн", ignoreCase = true) == true
                         val isReplaced = lesson.isReplaced && !lesson.isCanceled
-                        if (hasTime || hasRoom || hasTeacher || isControlWork || isReplaced) {
+                        val pairParts = lesson.mergedLessons?.takeIf { it.size > 1 }
+                        if (hasTime || hasRoom || hasTeacher || isControlWork || isReplaced || pairParts != null) {
                             Spacer(modifier = Modifier.height(12.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (pairParts != null) {
+                                    item {
+                                        val breakdown = pairParts.joinToString(" + ") { "${it.startTime}–${it.endTime}" }
+                                        Surface(
+                                            shape = PillShape,
+                                            color = MaterialTheme.colorScheme.tertiaryContainer
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.ViewStream,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp),
+                                                    tint = MaterialTheme.colorScheme.onTertiaryContainer
+                                                )
+                                                Text(
+                                                    text = "Пара ($breakdown)",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 if (isReplaced) {
                                     item {
                                         val isDark = isSystemInDarkTheme()
@@ -625,9 +654,11 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                             }
                         }
 
-                        val uploadedForLesson = uploadedWorkPhotosMap[
-                            lesson.id.replace("ev_", "").substringBefore("_").toLongOrNull()
-                        ].orEmpty()
+                        val sourceItems = lesson.mergedLessons?.takeIf { it.isNotEmpty() } ?: listOf(lesson)
+                        val uploadedForLesson = sourceItems.flatMap { part ->
+                            val idLong = part.id.replace("ev_", "").substringBefore("_").toLongOrNull()
+                            if (idLong != null) uploadedWorkPhotosMap[idLong].orEmpty() else emptyList()
+                        }.distinct()
                         if (uploadedForLesson.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(8.dp))
                             uploadedForLesson.forEach { fileName ->

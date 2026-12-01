@@ -3,6 +3,9 @@ package ru.mesh.expressive.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,6 +16,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 import java.util.Locale
+import ru.mesh.expressive.util.CollegeScheduleUtils
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.data.remote.AttestationResponseDTO
@@ -2099,33 +2103,67 @@ class MeshMainViewModel(
     private val _isMarkSubjectRanksLoading = MutableStateFlow(false)
     val isMarkSubjectRanksLoading: StateFlow<Boolean> = _isMarkSubjectRanksLoading.asStateFlow()
 
+    private fun applyLessonDetails(base: LessonScheduleItem, detailed: LessonScheduleItem?): LessonScheduleItem {
+        if (detailed == null) return base
+        return base.copy(
+            room = if (detailed.room.isNotBlank()) detailed.room else base.room,
+            locationInfo = detailed.locationInfo ?: base.locationInfo,
+            teacherName = if (detailed.teacherName.isNotBlank() && detailed.teacherName != "Учитель") detailed.teacherName else base.teacherName,
+            homework = detailed.homework ?: base.homework,
+            topic = detailed.topic ?: base.topic,
+            mark = detailed.mark ?: base.mark,
+            rawMark = detailed.rawMark ?: base.rawMark,
+            isPoint = detailed.isPoint || base.isPoint,
+            pointDate = detailed.pointDate ?: base.pointDate,
+            markId = detailed.markId ?: base.markId,
+            markWeight = if (detailed.mark != null) detailed.markWeight else base.markWeight,
+            markComment = detailed.markComment ?: base.markComment,
+            markControlForm = detailed.markControlForm ?: base.markControlForm,
+            markCreatedAt = detailed.markCreatedAt ?: base.markCreatedAt,
+            marks = if (detailed.marks.isNotEmpty()) detailed.marks else base.marks,
+            testMaterials = detailed.testMaterials,
+            fileMaterials = detailed.fileMaterials,
+            materialsCount = detailed.fileMaterials.size + detailed.testMaterials.size,
+            studentWork = detailed.studentWork ?: base.studentWork
+        )
+    }
+
     fun openLessonDetails(lesson: LessonScheduleItem) {
         _selectedLessonForDetails.value = lesson
+        val parts = lesson.mergedLessons?.takeIf { it.size > 1 }
+        if (parts != null) {
+            val partIds = parts.map { it.id.replace("ev_", "").substringBefore("_").toLongOrNull() }
+            if (partIds.any { it != null && it > 0 }) {
+                viewModelScope.launch {
+                    _isLessonDetailsLoading.value = true
+                    val enrichedParts = coroutineScope {
+                        parts.mapIndexed { idx, part ->
+                            async {
+                                val idLong = partIds[idx]
+                                val detailed = if (idLong != null && idLong > 0) {
+                                    repository.fetchLessonDetails(idLong, part.source)
+                                } else null
+                                applyLessonDetails(part, detailed)
+                            }
+                        }.awaitAll()
+                    }
+                    _selectedLessonForDetails.value = CollegeScheduleUtils.combineLessonPairDetails(
+                        parts = enrichedParts,
+                        pairNumber = lesson.lessonNumber
+                    )
+                    _isLessonDetailsLoading.value = false
+                }
+            }
+            return
+        }
+
         val lessonIdLong = lesson.id.replace("ev_", "").substringBefore("_").toLongOrNull()
         if (lessonIdLong != null && lessonIdLong > 0) {
             viewModelScope.launch {
                 _isLessonDetailsLoading.value = true
                 val detailed = repository.fetchLessonDetails(lessonIdLong)
                 if (detailed != null) {
-                    _selectedLessonForDetails.value = lesson.copy(
-                        room = if (detailed.room.isNotBlank()) detailed.room else lesson.room,
-                        locationInfo = detailed.locationInfo ?: lesson.locationInfo,
-                        teacherName = if (detailed.teacherName.isNotBlank() && detailed.teacherName != "Учитель") detailed.teacherName else lesson.teacherName,
-                        homework = detailed.homework ?: lesson.homework,
-                        topic = detailed.topic ?: lesson.topic,
-                        mark = detailed.mark ?: lesson.mark,
-                        rawMark = detailed.rawMark ?: lesson.rawMark,
-                        isPoint = detailed.isPoint || lesson.isPoint,
-                        pointDate = detailed.pointDate ?: lesson.pointDate,
-                        markId = detailed.markId ?: lesson.markId,
-                        markWeight = if (detailed.mark != null) detailed.markWeight else lesson.markWeight,
-                        markComment = detailed.markComment ?: lesson.markComment,
-                        markControlForm = detailed.markControlForm ?: lesson.markControlForm,
-                        markCreatedAt = detailed.markCreatedAt ?: lesson.markCreatedAt,
-                        testMaterials = detailed.testMaterials,
-                        fileMaterials = detailed.fileMaterials,
-                        materialsCount = detailed.fileMaterials.size + detailed.testMaterials.size
-                    )
+                    _selectedLessonForDetails.value = applyLessonDetails(lesson, detailed)
                 }
                 _isLessonDetailsLoading.value = false
             }

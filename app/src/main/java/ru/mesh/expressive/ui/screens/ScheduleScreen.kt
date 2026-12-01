@@ -284,10 +284,24 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
     val pendingScheduleSubjectScroll by viewModel.pendingScheduleSubjectScroll.collectAsState()
     var highlightedLessonSubject by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(pendingScheduleSubjectScroll, scheduleToday, scheduleTomorrow, selectedDayIndex) {
+    val tomorrowDateStr = remember {
+        val cal = java.util.Calendar.getInstance()
+        cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+        sdf.format(cal.time)
+    }
+
+    LaunchedEffect(pendingScheduleSubjectScroll, scheduleToday, scheduleTomorrow, selectedDayIndex, isCollegeMode, hideExtraActivities, customClubs) {
         val targetSubj = pendingScheduleSubjectScroll ?: return@LaunchedEffect
-        val inToday = scheduleToday.indexOfFirst { it.subject.equals(targetSubj, ignoreCase = true) }
-        val inTomorrow = scheduleTomorrow.indexOfFirst { it.subject.equals(targetSubj, ignoreCase = true) }
+        val todayBase = if (hideExtraActivities) scheduleToday.filterNot { it.isExtraActivity } else scheduleToday
+        val todayPairs = if (isCollegeMode) CollegeScheduleUtils.mergeConsecutiveCollegePairs(todayBase) else todayBase
+        val todayDisplay = CollegeScheduleUtils.mergeScheduleWithCustomClubs(todayPairs, todayDateStr, customClubs)
+
+        val tomorrowBase = if (hideExtraActivities) scheduleTomorrow.filterNot { it.isExtraActivity } else scheduleTomorrow
+        val tomorrowPairs = if (isCollegeMode) CollegeScheduleUtils.mergeConsecutiveCollegePairs(tomorrowBase) else tomorrowBase
+        val tomorrowDisplay = CollegeScheduleUtils.mergeScheduleWithCustomClubs(tomorrowPairs, tomorrowDateStr, customClubs)
+
+        val inToday = todayDisplay.indexOfFirst { it.subject.equals(targetSubj, ignoreCase = true) }
+        val inTomorrow = tomorrowDisplay.indexOfFirst { it.subject.equals(targetSubj, ignoreCase = true) }
         if (inToday >= 0 && selectedDayIndex != todayDayOfWeekIndex) {
             userManuallySelectedDay = true
             weekOffset = 0
@@ -651,7 +665,12 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                     emptyList()
                 }
             val baseLessons = if (hideExtraActivities) rawLessons.filterNot { it.isExtraActivity } else rawLessons
-            val lessons = CollegeScheduleUtils.mergeScheduleWithCustomClubs(baseLessons, selectedDateStr, customClubs)
+            val pairedLessons = if (isCollegeMode) {
+                CollegeScheduleUtils.mergeConsecutiveCollegePairs(baseLessons)
+            } else {
+                baseLessons
+            }
+            val lessons = CollegeScheduleUtils.mergeScheduleWithCustomClubs(pairedLessons, selectedDateStr, customClubs)
 
             if (lessons.isEmpty()) {
                 item(key = "schedule_empty_$selectedDayIndex") {
@@ -723,119 +742,159 @@ fun DetailedLessonCard(
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        shape = CircleShape,
+                        color = if (lesson.isOngoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.size(26.dp)
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (lesson.isOngoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "${lesson.lessonNumber}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (lesson.isOngoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "${lesson.startTime}–${lesson.endTime}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (lesson.room.isNotBlank() && lesson.room != "—") {
+                        Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = " • ${lesson.room}",
+                                text = "${lesson.lessonNumber}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                fontWeight = FontWeight.Bold,
+                                color = if (lesson.isOngoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = lesson.subject,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (isControlWork) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.errorContainer
-                            ) {
-                                Text(
-                                    text = "КР",
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            }
-                        }
                     }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = lesson.subject,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            )
 
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LessonAttendanceBadge(status = lesson.attendanceStatus, compact = true)
-                        if (lesson.marks.isNotEmpty()) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                lesson.marks.forEach { m ->
-                                    val isPt = m.isPoint || m.rawValue.endsWith(".") || m.rawValue == "."
-                                    val baseText = when {
-                                        m.rawValue.isNotBlank() -> m.rawValue
-                                        isPt -> if (m.value > 0) "${m.value}." else "•"
-                                        else -> "${m.value}"
+                                LessonAttendanceBadge(status = lesson.attendanceStatus, compact = true)
+                                if (lesson.marks.isNotEmpty()) {
+                                    lesson.marks.forEach { m ->
+                                        val isPt = m.isPoint || m.rawValue.endsWith(".") || m.rawValue == "."
+                                        val baseText = when {
+                                            m.rawValue.isNotBlank() -> m.rawValue
+                                            isPt -> if (m.value > 0) "${m.value}." else "•"
+                                            else -> "${m.value}"
+                                        }
+                                        val weightSup = if (m.weight > 1.0) formatWeightSuperscript(m.weight) else ""
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
+                                        ) {
+                                            Text(
+                                                text = "$baseText$weightSup",
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        }
                                     }
-                                    val weightSup = if (m.weight > 1.0) formatWeightSuperscript(m.weight) else ""
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
-                                    ) {
-                                        Text(
-                                            text = "$baseText$weightSup",
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
-                                        )
+                                } else {
+                                    val hasMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
+                                    if (hasMark) {
+                                        val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
+                                        val baseText = when {
+                                            !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
+                                            isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
+                                            lesson.mark != null -> "${lesson.mark}"
+                                            else -> "•"
+                                        }
+                                        val weightSup = if (lesson.markWeight > 1.0) formatWeightSuperscript(lesson.markWeight) else ""
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
+                                        ) {
+                                            Text(
+                                                text = "$baseText$weightSup",
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        } else {
-                            val hasMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
-                            if (hasMark) {
-                                val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
-                                val baseText = when {
-                                    !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
-                                    isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
-                                    lesson.mark != null -> "${lesson.mark}"
-                                    else -> "•"
+                        }
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val metaText = buildString {
+                                append("${lesson.startTime}–${lesson.endTime}")
+                                if (lesson.room.isNotBlank() && lesson.room != "—") {
+                                    append(" • ${lesson.room}")
                                 }
-                                val weightSup = if (lesson.markWeight > 1.0) formatWeightSuperscript(lesson.markWeight) else ""
+                            }
+                            Text(
+                                text = metaText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (lesson.isMergedPair) {
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
+                                    shape = PillShape,
+                                    color = MaterialTheme.colorScheme.tertiaryContainer
                                 ) {
                                     Text(
-                                        text = "$baseText$weightSup",
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        text = "Пара",
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
+                            }
+                            if (isControlWork) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer
+                                ) {
+                                    Text(
+                                        text = "КР",
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                            }
+                            if (isReplacedTeacher) {
+                                Surface(
+                                    shape = PillShape,
+                                    color = replaceOrange.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        text = "Замена",
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = replaceOrange
                                     )
                                 }
                             }
@@ -843,42 +902,15 @@ fun DetailedLessonCard(
                     }
                 }
 
-                if (isReplacedTeacher) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = replaceOrange.copy(alpha = 0.14f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SwapHoriz,
-                                contentDescription = null,
-                                tint = replaceOrange,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = "Замена учителя",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = replaceOrange
-                            )
-                        }
-                    }
-                }
-
                 if (!lesson.homework.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     ru.mesh.expressive.ui.components.LinkifiedText(
                         text = "ДЗ: ${lesson.homework}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 36.dp)
                     )
                 }
             }
@@ -1032,6 +1064,21 @@ fun DetailedLessonCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (lesson.isMergedPair) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = PillShape,
+                            color = MaterialTheme.colorScheme.tertiaryContainer
+                        ) {
+                            Text(
+                                text = "Пара",
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
                     if (isControlWork) {
                         val badgeText = lesson.lessonFormName?.takeIf { it.isNotBlank() } ?: "КР"
                         Spacer(modifier = Modifier.width(8.dp))
@@ -1225,5 +1272,90 @@ fun ScheduleAbsenceLightPreview() {
 fun ScheduleAbsenceDarkPreview() {
     MeshExpressiveTheme(darkTheme = true, accentId = "MONOCHROME") {
         ScheduleAbsencePreviewContent()
+    }
+}
+
+@Composable
+private fun ScheduleCollegePairPreviewContent() {
+    val rawLessons = listOf(
+        LessonScheduleItem(
+            id = "p1",
+            subject = "Информатика и ИКТ",
+            lessonNumber = 1,
+            date = "2026-12-01",
+            startTime = "08:30",
+            endTime = "09:15",
+            room = "Каб. 305",
+            marks = listOf(
+                ru.mesh.expressive.data.model.MarkItem(
+                    id = "m1",
+                    subject = "Информатика и ИКТ",
+                    value = 5,
+                    rawValue = "5",
+                    weight = 1.0,
+                    date = "2026-12-01"
+                )
+            ),
+            homework = "Лабораторная работа №4"
+        ),
+        LessonScheduleItem(
+            id = "p2",
+            subject = "Информатика и ИКТ",
+            lessonNumber = 2,
+            date = "2026-12-01",
+            startTime = "09:25",
+            endTime = "10:10",
+            room = "Каб. 305",
+            attendanceStatus = AttendanceType.LATE,
+            marks = listOf(
+                ru.mesh.expressive.data.model.MarkItem(
+                    id = "m2",
+                    subject = "Информатика и ИКТ",
+                    value = 4,
+                    rawValue = "4",
+                    weight = 2.0,
+                    date = "2026-12-01"
+                )
+            ),
+            homework = "Подготовить отчёт по заданию"
+        ),
+        LessonScheduleItem(
+            id = "p3",
+            subject = "Высшая математика",
+            lessonNumber = 3,
+            date = "2026-12-01",
+            startTime = "10:25",
+            endTime = "11:55",
+            room = "Каб. 214",
+            homework = "№ 15.4–15.8"
+        )
+    )
+    val merged = CollegeScheduleUtils.mergeConsecutiveCollegePairs(rawLessons)
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            merged.forEach { lesson ->
+                DetailedLessonCard(lesson = lesson, isCompact = false, onClick = {})
+            }
+            DetailedLessonCard(lesson = merged.first(), isCompact = true, onClick = {})
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_NO)
+@Composable
+fun ScheduleCollegePairLightPreview() {
+    MeshExpressiveTheme(darkTheme = false, accentId = "MONOCHROME") {
+        ScheduleCollegePairPreviewContent()
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun ScheduleCollegePairDarkPreview() {
+    MeshExpressiveTheme(darkTheme = true, accentId = "MONOCHROME") {
+        ScheduleCollegePairPreviewContent()
     }
 }

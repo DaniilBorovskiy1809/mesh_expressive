@@ -89,16 +89,20 @@ fun DashboardScreen(
     val isLayoutModified by viewModel.isDashboardLayoutModified.collectAsState()
     val recentMarks by viewModel.recentMarks.collectAsState()
 
+    val isCollegeMode = isCollegeRegion || viewModel.sessionManager.epguIsCollege
+
     val todayIso = remember { java.time.LocalDate.now().toString() }
     val tomorrowIso = remember { java.time.LocalDate.now().plusDays(1).toString() }
 
-    val filteredToday = remember(scheduleToday, hideExtraActivities, customClubs, todayIso) {
+    val filteredToday = remember(scheduleToday, hideExtraActivities, customClubs, todayIso, isCollegeMode) {
         val base = if (hideExtraActivities) scheduleToday.filterNot { it.isExtraActivity } else scheduleToday
-        ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(base, todayIso, customClubs)
+        val withPairs = if (isCollegeMode) ru.mesh.expressive.util.CollegeScheduleUtils.mergeConsecutiveCollegePairs(base) else base
+        ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(withPairs, todayIso, customClubs)
     }
-    val filteredTomorrow = remember(scheduleTomorrow, hideExtraActivities, customClubs, tomorrowIso) {
+    val filteredTomorrow = remember(scheduleTomorrow, hideExtraActivities, customClubs, tomorrowIso, isCollegeMode) {
         val base = if (hideExtraActivities) scheduleTomorrow.filterNot { it.isExtraActivity } else scheduleTomorrow
-        ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(base, tomorrowIso, customClubs)
+        val withPairs = if (isCollegeMode) ru.mesh.expressive.util.CollegeScheduleUtils.mergeConsecutiveCollegePairs(base) else base
+        ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(withPairs, tomorrowIso, customClubs)
     }
 
     DashboardContent(
@@ -245,9 +249,9 @@ fun DashboardContent(
     // Плавный симметричный автоскролл сетки при поднесении пальца к краю (без конфликта с корзиной)
     LaunchedEffect(draggedBlock) {
         val activeBlock = draggedBlock ?: return@LaunchedEffect
-        val edgeZonePx = density.run { 56.dp.toPx() }
-        val minStepPx = density.run { 2.5.dp.toPx() }
-        val maxStepPx = density.run { 7.dp.toPx() }
+        val edgeZonePx = density.run { 64.dp.toPx() }
+        val minStepPx = density.run { 1.5.dp.toPx() }
+        val maxStepPx = density.run { 4.0.dp.toPx() }
         val fallbackTrashTopOffset = density.run { 104.dp.toPx() }
         while (draggedBlock == activeBlock) {
             if (!isOverTrash && gridBoundsInRoot != Rect.Zero) {
@@ -511,7 +515,14 @@ fun DashboardContent(
                                         lastSwapAtMs = nowMs
                                         lastSwappedWith = targetBlock
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        val keepTopAnchor = gridState.firstVisibleItemIndex == 0 && (fromIdx == 0 || toIdx == 0)
+                                        val savedOffset = gridState.firstVisibleItemScrollOffset
                                         onMoveBlock(fromIdx, toIdx)
+                                        if (keepTopAnchor) {
+                                            coroutineScope.launch {
+                                                gridState.scrollToItem(0, savedOffset)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1356,71 +1367,112 @@ fun LessonCard(
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isOngoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.size(26.dp)
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (lesson.isOngoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "${lesson.lessonNumber}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (lesson.isOngoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "${lesson.startTime}–${lesson.endTime}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (lesson.room.isNotBlank() && lesson.room != "—") {
+                        Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = " • ${lesson.room}",
+                                text = "${lesson.lessonNumber}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                fontWeight = FontWeight.Bold,
+                                color = if (isOngoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = lesson.subject,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = lesson.subject,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            )
 
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LessonAttendanceBadge(status = lesson.attendanceStatus, compact = true)
-                        LessonMarksRow(lesson = lesson, compact = true)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                LessonAttendanceBadge(status = lesson.attendanceStatus, compact = true)
+                                LessonMarksRow(lesson = lesson, compact = true)
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val metaText = buildString {
+                                append("${lesson.startTime}–${lesson.endTime}")
+                                if (lesson.room.isNotBlank() && lesson.room != "—") {
+                                    append(" • ${lesson.room}")
+                                }
+                            }
+                            Text(
+                                text = metaText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (lesson.isMergedPair) {
+                                Surface(
+                                    shape = PillShape,
+                                    color = MaterialTheme.colorScheme.tertiaryContainer
+                                ) {
+                                    Text(
+                                        text = "Пара",
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
+                            }
+                            if (lesson.isReplaced && !lesson.isCanceled) {
+                                val replaceOrange = if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100)
+                                Surface(
+                                    shape = PillShape,
+                                    color = replaceOrange.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        text = "Замена",
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = replaceOrange
+                                    )
+                                }
+                            }
+                        }
                     }
-                }
-
-                if (lesson.isReplaced && !lesson.isCanceled) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    TeacherReplacedBadge(isDark = isDark)
                 }
 
                 if (!lesson.homework.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     ru.mesh.expressive.ui.components.LinkifiedText(
                         text = "ДЗ: ${lesson.homework}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 36.dp)
                     )
                 }
             }
@@ -1526,8 +1578,24 @@ fun LessonCard(
                         text = lesson.subject,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (lesson.isMergedPair) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = PillShape,
+                            color = MaterialTheme.colorScheme.tertiaryContainer
+                        ) {
+                            Text(
+                                text = "Пара",
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
                     if (lesson.isOngoing) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(

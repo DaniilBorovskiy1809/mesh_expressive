@@ -71,10 +71,15 @@ data class LessonScheduleItem(
     val locationInfo: String? = null,
     val beginUtcMs: Long? = null,
     val endUtcMs: Long? = null,
-    val studentWork: StudentWorkInfo? = null
+    val studentWork: StudentWorkInfo? = null,
+    /** Исходные уроки при объединении двух одинаковых подряд идущих уроков в пару (колледж). */
+    val mergedLessons: List<LessonScheduleItem>? = null
 ) {
     val isExtraActivity: Boolean
         get() = source.equals("AE", ignoreCase = true) || source.equals("EC", ignoreCase = true)
+
+    val isMergedPair: Boolean
+        get() = (mergedLessons?.size ?: 0) > 1
 
     val isPointExpired: Boolean
         get() {

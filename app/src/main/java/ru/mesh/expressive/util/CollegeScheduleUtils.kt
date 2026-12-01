@@ -1,11 +1,14 @@
 package ru.mesh.expressive.util
 
+import ru.mesh.expressive.data.model.AttendanceType
 import ru.mesh.expressive.data.model.CustomClubItem
 import ru.mesh.expressive.data.model.HomeworkItem
 import ru.mesh.expressive.data.model.LessonNoteItem
 import ru.mesh.expressive.data.model.LessonNoteType
 import ru.mesh.expressive.data.model.LessonScheduleItem
+import ru.mesh.expressive.data.model.MarkItem
 import ru.mesh.expressive.data.model.ReminderUnit
+import ru.mesh.expressive.data.model.StudentWorkInfo
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -63,33 +66,238 @@ object CollegeScheduleUtils {
         }
     }
 
+    fun canFormCollegePair(first: LessonScheduleItem, second: LessonScheduleItem): Boolean {
+        if (first.isExtraActivity || second.isExtraActivity) return false
+        if (first.source == SOURCE_CUSTOM_CLUB || second.source == SOURCE_CUSTOM_CLUB) return false
+        if (first.isCanceled != second.isCanceled) return false
+
+        val firstSubj = first.subject.trim()
+        val secondSubj = second.subject.trim()
+        if (firstSubj.isEmpty() || !firstSubj.equals(secondSubj, ignoreCase = true)) return false
+
+        val firstStart = parseTimeMinutes(first.startTime) ?: return false
+        val firstEnd = parseTimeMinutes(first.endTime) ?: return false
+        val secondStart = parseTimeMinutes(second.startTime) ?: return false
+        val secondEnd = parseTimeMinutes(second.endTime) ?: return false
+
+        val firstDur = firstEnd - firstStart
+        val secondDur = secondEnd - secondStart
+        val gap = secondStart - firstEnd
+        return firstDur in 1..55 && secondDur in 1..55 && gap in 0..15
+    }
+
     fun countCollegePairs(lessons: List<LessonScheduleItem>): Int {
         if (lessons.isEmpty()) return 0
         var pairs = 0
         var i = 0
         while (i < lessons.size) {
-            val cur = lessons[i]
-            val curStart = parseTimeMinutes(cur.startTime)
-            val curEnd = parseTimeMinutes(cur.endTime)
-            val curDur = if (curStart != null && curEnd != null && curEnd > curStart) curEnd - curStart else null
-
-            if (curDur != null && curDur <= 55 && i + 1 < lessons.size) {
-                val next = lessons[i + 1]
-                val nextStart = parseTimeMinutes(next.startTime)
-                val nextEnd = parseTimeMinutes(next.endTime)
-                val nextDur = if (nextStart != null && nextEnd != null && nextEnd > nextStart) nextEnd - nextStart else null
-                val sameSubj = cur.subject.trim().equals(next.subject.trim(), ignoreCase = true)
-                val gap = if (nextStart != null && curEnd != null) nextStart - curEnd else Int.MAX_VALUE
-                if (sameSubj && nextDur != null && nextDur <= 55 && gap in 0..15) {
-                    pairs++
-                    i += 2
-                    continue
-                }
+            if (i + 1 < lessons.size && canFormCollegePair(lessons[i], lessons[i + 1])) {
+                pairs++
+                i += 2
+                continue
             }
             pairs++
             i++
         }
         return pairs
+    }
+
+    fun mergeConsecutiveCollegePairs(lessons: List<LessonScheduleItem>): List<LessonScheduleItem> {
+        if (lessons.isEmpty()) return emptyList()
+        val sorted = lessons.sortedWith(
+            compareBy<LessonScheduleItem> { parseTimeMinutes(it.startTime) ?: Int.MAX_VALUE }
+                .thenBy { it.lessonNumber }
+        )
+        val merged = mutableListOf<LessonScheduleItem>()
+        var pairIndex = 1
+        var i = 0
+        while (i < sorted.size) {
+            val cur = sorted[i]
+            val next = sorted.getOrNull(i + 1)
+            if (next != null && canFormCollegePair(cur, next)) {
+                merged.add(
+                    combineLessonPairDetails(
+                        parts = listOf(cur, next),
+                        pairNumber = pairIndex++
+                    )
+                )
+                i += 2
+            } else {
+                val number = if (cur.source == SOURCE_CUSTOM_CLUB || cur.isExtraActivity) cur.lessonNumber else pairIndex++
+                merged.add(if (cur.lessonNumber != number) cur.copy(lessonNumber = number) else cur)
+                i++
+            }
+        }
+        return merged
+    }
+
+    fun combineLessonPairDetails(
+        parts: List<LessonScheduleItem>,
+        pairNumber: Int? = null
+    ): LessonScheduleItem {
+        require(parts.isNotEmpty())
+        if (parts.size == 1) {
+            val single = parts.first()
+            return if (pairNumber != null && single.lessonNumber != pairNumber) {
+                single.copy(lessonNumber = pairNumber)
+            } else {
+                single
+            }
+        }
+
+        val first = parts.first()
+        val last = parts.last()
+        val leafParts = parts.flatMap { item ->
+            item.mergedLessons?.takeIf { it.isNotEmpty() } ?: listOf(item)
+        }
+
+        val realRooms = parts.map { it.room.trim() }
+            .filter { it.isNotBlank() && it != "—" && !it.equals("Кабинет", ignoreCase = true) && !it.equals("Колледж", ignoreCase = true) }
+            .distinctBy { it.lowercase() }
+        val combinedRoom = when {
+            realRooms.isEmpty() -> parts.firstOrNull { it.room.isNotBlank() }?.room.orEmpty()
+            realRooms.size == 1 -> realRooms.first()
+            realRooms.all { it.startsWith("Каб. ", ignoreCase = true) } -> {
+                "Каб. " + realRooms.joinToString(" / ") { it.removePrefix("Каб. ").removePrefix("каб. ").trim() }
+            }
+            else -> realRooms.joinToString(" / ")
+        }
+
+        val realTeachers = parts.map { it.teacherName.trim() }
+            .filter { it.isNotBlank() && !it.equals("Учитель", ignoreCase = true) }
+            .distinctBy { it.lowercase() }
+        val combinedTeacher = realTeachers.joinToString(", ")
+            .ifBlank { parts.firstOrNull { it.teacherName.isNotBlank() }?.teacherName.orEmpty() }
+
+        val combinedLocation = parts.mapNotNull { it.locationInfo?.trim()?.takeIf { s -> s.isNotEmpty() } }
+            .distinctBy { it.lowercase() }
+            .joinToString(" • ")
+            .ifBlank { null }
+
+        val attendancePriority = mapOf(
+            AttendanceType.PRESENT to 0,
+            AttendanceType.LATE to 1,
+            AttendanceType.ABSENT_EXCUSED to 2,
+            AttendanceType.ABSENT_ILLNESS to 3,
+            AttendanceType.ABSENT_UNEXCUSED to 4
+        )
+        val combinedAttendance = parts.maxByOrNull { attendancePriority[it.attendanceStatus] ?: 0 }?.attendanceStatus
+            ?: AttendanceType.PRESENT
+
+        val allMarks = parts.flatMap { part ->
+            if (part.marks.isNotEmpty()) {
+                part.marks
+            } else if (part.mark != null || part.isPoint || !part.rawMark.isNullOrBlank()) {
+                val raw = part.rawMark?.takeIf { it.isNotBlank() }
+                    ?: part.mark?.toString()
+                    ?: if (part.isPoint) "." else ""
+                listOf(
+                    MarkItem(
+                        id = part.markId?.toString() ?: "lesson_${part.id}",
+                        subject = part.subject,
+                        subjectId = part.subjectId,
+                        value = part.mark ?: 0,
+                        rawValue = raw,
+                        isPoint = part.isPoint,
+                        pointDate = part.pointDate,
+                        weight = part.markWeight,
+                        date = part.date,
+                        comment = part.markComment,
+                        controlFormName = part.markControlForm,
+                        createdAt = part.markCreatedAt,
+                        isPointCorrected = part.isPointCorrected,
+                        hasCorrection = part.hasCorrection
+                    )
+                )
+            } else {
+                emptyList()
+            }
+        }.distinctBy { m ->
+            m.id.takeIf { it.isNotBlank() }
+                ?: "${m.rawValue}_${m.value}_${m.weight}_${m.comment.orEmpty()}_${m.createdAt.orEmpty()}"
+        }
+
+        val primaryMark = allMarks.firstOrNull()
+        val combinedHomework = parts.mapNotNull { it.homework?.trim()?.takeIf { h -> h.isNotEmpty() } }
+            .distinctBy { it.lowercase() }
+            .joinToString("\n")
+            .ifBlank { null }
+
+        val combinedTopic = parts.mapNotNull { it.topic?.trim()?.takeIf { t -> t.isNotEmpty() } }
+            .distinctBy { it.lowercase() }
+            .joinToString(" • ")
+            .ifBlank { null }
+
+        val combinedTests = parts.flatMap { it.testMaterials }
+            .distinctBy { "${it.title.trim().lowercase()}|${it.url.orEmpty()}" }
+        val combinedFiles = parts.flatMap { it.fileMaterials }
+            .distinctBy { "${it.title.trim().lowercase()}|${it.url.orEmpty()}" }
+        val combinedMaterialsCount = maxOf(
+            combinedTests.size + combinedFiles.size,
+            parts.maxOf { it.materialsCount }
+        )
+
+        val combinedFormName = parts.mapNotNull { it.lessonFormName?.trim()?.takeIf { f -> f.isNotEmpty() } }
+            .distinctBy { it.lowercase() }
+            .joinToString(" • ")
+            .ifBlank { null }
+
+        val workInfos = parts.mapNotNull { it.studentWork }
+        val combinedStudentWork = if (workInfos.isEmpty()) {
+            null
+        } else {
+            val baseWork = workInfos.first()
+            val mergedWorkFiles = workInfos.flatMap { it.files }
+                .distinctBy { it.id.ifBlank { "${it.fileName}_${it.fileUrl}" } }
+            StudentWorkInfo(
+                studentWorkId = baseWork.studentWorkId,
+                variant = workInfos.firstNotNullOfOrNull { it.variant },
+                files = mergedWorkFiles
+            )
+        }
+
+        return first.copy(
+            subject = first.subject.trim().ifBlank { last.subject.trim() },
+            subjectId = parts.firstNotNullOfOrNull { it.subjectId.takeIf { id -> id != 0L } } ?: 0L,
+            date = first.date.ifBlank { last.date },
+            lessonNumber = pairNumber ?: first.lessonNumber,
+            startTime = first.startTime.ifBlank { last.startTime },
+            endTime = last.endTime.ifBlank { first.endTime },
+            room = combinedRoom,
+            teacherName = combinedTeacher,
+            isOngoing = parts.any { it.isOngoing },
+            isCanceled = parts.all { it.isCanceled },
+            isReplaced = parts.any { it.isReplaced },
+            attendanceStatus = combinedAttendance,
+            mark = primaryMark?.let { if (it.value in 2..5) it.value else null } ?: parts.firstNotNullOfOrNull { it.mark },
+            rawMark = primaryMark?.rawValue?.takeIf { it.isNotBlank() }
+                ?: parts.firstNotNullOfOrNull { it.rawMark?.takeIf { r -> r.isNotBlank() } },
+            isPoint = allMarks.any { it.isPoint } || parts.any { it.isPoint },
+            pointDate = allMarks.firstNotNullOfOrNull { it.pointDate } ?: parts.firstNotNullOfOrNull { it.pointDate },
+            markId = primaryMark?.id?.toLongOrNull() ?: parts.firstNotNullOfOrNull { it.markId },
+            markWeight = primaryMark?.weight
+                ?: parts.firstOrNull { it.mark != null || it.isPoint || !it.rawMark.isNullOrBlank() }?.markWeight
+                ?: 1.0,
+            markComment = primaryMark?.comment ?: parts.firstNotNullOfOrNull { it.markComment },
+            markControlForm = primaryMark?.controlFormName ?: parts.firstNotNullOfOrNull { it.markControlForm },
+            markCreatedAt = primaryMark?.createdAt ?: parts.firstNotNullOfOrNull { it.markCreatedAt },
+            marks = allMarks,
+            homework = combinedHomework,
+            topic = combinedTopic,
+            isPointCorrected = allMarks.any { it.isPointCorrected } || parts.any { it.isPointCorrected },
+            hasCorrection = allMarks.any { it.hasCorrection } || parts.any { it.hasCorrection },
+            testMaterials = combinedTests,
+            fileMaterials = combinedFiles,
+            materialsCount = combinedMaterialsCount,
+            source = parts.firstNotNullOfOrNull { it.source?.takeIf { s -> s.isNotBlank() } },
+            isControlWork = parts.any { it.isControlWork },
+            lessonFormName = combinedFormName,
+            locationInfo = combinedLocation,
+            beginUtcMs = parts.mapNotNull { it.beginUtcMs }.minOrNull(),
+            endUtcMs = parts.mapNotNull { it.endUtcMs }.maxOrNull(),
+            studentWork = combinedStudentWork,
+            mergedLessons = leafParts
+        )
     }
 
     fun analyzeCollegeDay(dateStr: String, rawLessons: List<LessonScheduleItem>): CollegeDayBadgeInfo {
