@@ -333,6 +333,9 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                             materialUuid = hw.materialRefs?.getOrNull(idx)?.uuid
                                                 ?: hw.materialRefs?.firstOrNull()?.uuid
                                         )
+                                    },
+                                    onOpenResult = { url ->
+                                        viewModel.openCdzResult(url, "${hw.subject}: ${testMat.title}")
                                     }
                                 )
                             }

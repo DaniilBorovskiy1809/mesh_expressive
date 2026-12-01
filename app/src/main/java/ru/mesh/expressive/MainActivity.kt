@@ -1348,6 +1348,7 @@ fun MeshMainApp(
         ru.mesh.expressive.ui.components.MarkDetailBottomSheet(viewModel = viewModel)
         ru.mesh.expressive.ui.components.HomeworkDetailBottomSheet(viewModel = viewModel)
         ru.mesh.expressive.ui.components.TestExecutionWebViewDialog(viewModel = viewModel)
+        ru.mesh.expressive.ui.components.CdzResultDialog(viewModel = viewModel)
 
         if (showOnboardingGuide && currentTab != MainTab.AUTH) {
             ru.mesh.expressive.ui.components.OnboardingGuideOverlay(

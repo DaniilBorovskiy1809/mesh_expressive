@@ -777,6 +777,9 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     testMat = testMat,
                                     onOpen = { url ->
                                         viewModel.openTestExecution(url, "${lesson.subject}: ${testMat.title}")
+                                    },
+                                    onOpenResult = { url ->
+                                        viewModel.openCdzResult(url, "${lesson.subject}: ${testMat.title}")
                                     }
                                 )
                             }
@@ -1825,10 +1828,12 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
 @Composable
 fun DigitalTestMaterialRow(
     testMat: ru.mesh.expressive.data.model.LessonMaterialItem,
-    onOpen: (String) -> Unit
+    onOpen: (String) -> Unit,
+    onOpenResult: ((String) -> Unit)? = null
 ) {
     val isDark = isSystemInDarkTheme()
     val hasCompletionStatus = testMat.isDone || testMat.needsReview
+    val resultUrl = testMat.resultUrl?.takeIf { it.isNotBlank() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1887,7 +1892,15 @@ fun DigitalTestMaterialRow(
                 }
             }
         }
-        if (!testMat.url.isNullOrBlank()) {
+        if (hasCompletionStatus && resultUrl != null && onOpenResult != null) {
+            FilledTonalButton(
+                onClick = { onOpenResult(resultUrl) },
+                shape = PillShape,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+            ) {
+                Text("Результат", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            }
+        } else if (!testMat.url.isNullOrBlank()) {
             if (hasCompletionStatus) {
                 FilledTonalButton(
                     onClick = { onOpen(testMat.url) },

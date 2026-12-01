@@ -22,11 +22,14 @@ import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.data.remote.AttestationResponseDTO
 import ru.mesh.expressive.data.remote.GitHubReleaseInfo
 import ru.mesh.expressive.data.remote.GitHubUpdateManager
+import ru.mesh.expressive.data.remote.CdzResultUrl
 import ru.mesh.expressive.data.remote.RegionRegistry
 import ru.mesh.expressive.data.remote.StudentCardDTO
 import ru.mesh.expressive.data.remote.StudentCardQrDTO
 import ru.mesh.expressive.MeshApplication
 import ru.mesh.expressive.data.repository.AutoCompleteResult
+import ru.mesh.expressive.data.repository.CdzResultException
+import ru.mesh.expressive.data.repository.CdzResultRepository
 import ru.mesh.expressive.data.repository.MeshRepository
 import ru.mesh.expressive.data.repository.MoskvenokException
 import ru.mesh.expressive.data.repository.MoskvenokRepository
@@ -130,6 +133,13 @@ class MeshMainViewModel(
 
     private val _moskvenokState = MutableStateFlow(MoskvenokUiState())
     val moskvenokState: StateFlow<MoskvenokUiState> = _moskvenokState.asStateFlow()
+
+    private val cdzResultRepository: CdzResultRepository? by lazy {
+        MeshApplication.appContext?.let { CdzResultRepository(it, sessionManager) }
+    }
+
+    private val _cdzResultState = MutableStateFlow(CdzResultUiState())
+    val cdzResultState: StateFlow<CdzResultUiState> = _cdzResultState.asStateFlow()
 
     private val _isAutoUpdatesAndCounterEnabled = MutableStateFlow(sessionManager.isAutoUpdatesAndCounterEnabled)
     val isAutoUpdatesAndCounterEnabled: StateFlow<Boolean> = _isAutoUpdatesAndCounterEnabled.asStateFlow()
@@ -2329,6 +2339,72 @@ class MeshMainViewModel(
         }
         sessionManager.eventsFeedPlacement = normalized
         _eventsFeedPlacement.value = normalized
+    }
+
+    fun openCdzResult(url: String, title: String = "Результат ЦДЗ") {
+        if (!CdzResultUrl.isResultUrl(url)) {
+            _cdzResultState.value = CdzResultUiState(
+                visible = true,
+                title = title,
+                error = "Ссылка не является результатом попытки ЦДЗ."
+            )
+            return
+        }
+        val repository = cdzResultRepository
+        if (repository == null) {
+            _cdzResultState.value = CdzResultUiState(
+                visible = true,
+                title = title,
+                url = url,
+                error = "Не удалось получить доступ к хранилищу приложения."
+            )
+            return
+        }
+
+        _cdzResultState.value = CdzResultUiState(
+            visible = true,
+            loading = true,
+            title = title,
+            url = url
+        )
+        viewModelScope.launch {
+            try {
+                val data = repository.load(url)
+                val current = _cdzResultState.value
+                if (current.visible && current.url == url) {
+                    _cdzResultState.value = current.copy(
+                        loading = false,
+                        info = data.info,
+                        tasks = data.tasks,
+                        error = null
+                    )
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val current = _cdzResultState.value
+                if (current.visible && current.url == url) {
+                    _cdzResultState.value = current.copy(
+                        loading = false,
+                        error = if (error is CdzResultException) {
+                            error.message ?: "Не удалось загрузить результат."
+                        } else {
+                            "Не удалось загрузить результат. Попробуйте позже."
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    fun retryCdzResult() {
+        val current = _cdzResultState.value
+        val url = current.url ?: return
+        openCdzResult(url, current.title)
+    }
+
+    fun closeCdzResult() {
+        _cdzResultState.value = CdzResultUiState()
     }
 
     fun openTestExecution(

@@ -108,7 +108,8 @@ data class LessonMaterialItem(
     val isFile: Boolean = false,
     val isDone: Boolean = false,
     val needsReview: Boolean = false,
-    val resultScoreText: String? = null
+    val resultScoreText: String? = null,
+    val resultUrl: String? = null
 )
 
 data class LessonDetailDTO(

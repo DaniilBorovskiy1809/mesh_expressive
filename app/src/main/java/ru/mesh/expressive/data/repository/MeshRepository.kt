@@ -4773,7 +4773,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                                     isFile = false,
                                     isDone = lrsStatus?.isDone == true,
                                     needsReview = lrsStatus?.needsReview == true,
-                                    resultScoreText = lrsStatus?.scoreText
+                                    resultScoreText = lrsStatus?.scoreText,
+                                    resultUrl = lrsStatus?.resultUrl
                                 )
                             )
                         } else {
@@ -4978,7 +4979,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                                             isFile = false,
                                             isDone = lrsStatus?.isDone == true,
                                             needsReview = lrsStatus?.needsReview == true,
-                                            resultScoreText = lrsStatus?.scoreText
+                                            resultScoreText = lrsStatus?.scoreText,
+                                            resultUrl = lrsStatus?.resultUrl
                                         )
                                     )
                                 } else {
@@ -5033,7 +5035,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                             isFile = false,
                             isDone = lrsStatus?.isDone == true,
                             needsReview = lrsStatus?.needsReview == true,
-                            resultScoreText = lrsStatus?.scoreText
+                            resultScoreText = lrsStatus?.scoreText,
+                            resultUrl = lrsStatus?.resultUrl
                         )
                     )
                 }
@@ -7682,7 +7685,8 @@ internal data class LrsMaterialStatus(
     val isDone: Boolean,
     val needsReview: Boolean,
     val scoreText: String?,
-    val bestScore: Double
+    val bestScore: Double,
+    val resultUrl: String? = null
 )
 
 internal fun parseLrsResultsMap(root: com.google.gson.JsonElement?): Map<String, LrsMaterialStatus> {
@@ -7714,6 +7718,11 @@ internal fun parseLrsResultsMap(root: com.google.gson.JsonElement?): Map<String,
 
         val recMark = obj.get("recommended_mark")?.takeIf { !it.isJsonNull && it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble
         val recScale = obj.get("recommended_mark_scale")?.takeIf { !it.isJsonNull && it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble
+        val resultUrl = obj.get("url_details")
+            ?.takeIf { !it.isJsonNull && it.isJsonPrimitive && it.asJsonPrimitive.isString }
+            ?.asString
+            ?.trim()
+            ?.takeIf { CdzResultUrl.isResultUrl(it) }
 
         if (!isDone && !needsReview && recMark == null) continue
 
@@ -7727,11 +7736,14 @@ internal fun parseLrsResultsMap(root: com.google.gson.JsonElement?): Map<String,
             isDone = isDone,
             needsReview = needsReview,
             scoreText = scoreText,
-            bestScore = recMark ?: -1.0
+            bestScore = recMark ?: -1.0,
+            resultUrl = resultUrl
         )
         val prev = result[materialId]
         if (prev == null || candidate.bestScore > prev.bestScore || (!prev.isDone && candidate.isDone)) {
-            result[materialId] = candidate
+            result[materialId] = candidate.copy(resultUrl = candidate.resultUrl ?: prev?.resultUrl)
+        } else if (prev.resultUrl == null && candidate.resultUrl != null) {
+            result[materialId] = prev.copy(resultUrl = candidate.resultUrl)
         }
     }
     return result

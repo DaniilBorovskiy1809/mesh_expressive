@@ -49,4 +49,42 @@ class LrsMaterialResultsParserTest {
         assertTrue(mat2.needsReview)
         assertEquals(null, mat2.scoreText)
     }
+
+    @Test
+    fun `parseLrsResultsMap keeps a native result URL from a saved attempt`() {
+        val json = """
+            {
+              "content": [
+                {
+                  "context": { "material_id": "mat-1" },
+                  "status": 2,
+                  "recommended_mark": 2,
+                  "recommended_mark_scale": 4,
+                  "url_details": "https://uchebnik.mos.ru/exam/challenge/10/attempt/20"
+                },
+                {
+                  "context": { "material_id": "mat-1" },
+                  "status": 2,
+                  "recommended_mark": 4,
+                  "recommended_mark_scale": 4
+                },
+                {
+                  "context": { "material_id": "mat-2" },
+                  "status": 2,
+                  "recommended_mark": 4,
+                  "recommended_mark_scale": 4,
+                  "url_details": "https://evil.example/exam/challenge/1/attempt/2"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = parseLrsResultsMap(JsonParser.parseString(json))
+
+        assertEquals(
+            "https://uchebnik.mos.ru/exam/challenge/10/attempt/20",
+            parsed["mat-1"]?.resultUrl
+        )
+        assertEquals(null, parsed["mat-2"]?.resultUrl)
+    }
 }
