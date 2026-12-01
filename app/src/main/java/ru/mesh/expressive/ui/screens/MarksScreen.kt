@@ -119,79 +119,15 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     }
 
     // Фильтрация предметов и пересчет среднего балла и итоговых оценок под выбранный период
-    val displaySubjectSummaries = remember(subjectSummaries, selectedPeriod, showWeightedGpa) {
-        val today = todayDateStr
-
-        if (selectedPeriod.id == "all") {
-            subjectSummaries
-        } else {
-            subjectSummaries.map { subj ->
-                val matchingPeriod = subj.periods.firstOrNull { p ->
-                    p.title.contains(selectedPeriod.title, ignoreCase = true) ||
-                    selectedPeriod.title.contains(p.title, ignoreCase = true)
-                }
-
-                val periodMarksByDate = if (selectedPeriod.startDate.isNotBlank() && selectedPeriod.endDate.isNotBlank()) {
-                    subj.marks.filter { m ->
-                        val mDate = m.date.substringBefore("T").trim()
-                        mDate.isNotBlank() && mDate in selectedPeriod.startDate..selectedPeriod.endDate
-                    }
-                } else {
-                    emptyList()
-                }
-                val rawBasePeriodMarks = matchingPeriod?.marks.orEmpty()
-                val basePeriodMarks = if (selectedPeriod.startDate.isNotBlank() && selectedPeriod.endDate.isNotBlank()) {
-                    rawBasePeriodMarks.filter { m ->
-                        val mDate = m.date.substringBefore("T").trim()
-                        mDate.isBlank() || mDate in selectedPeriod.startDate..selectedPeriod.endDate
-                    }
-                } else {
-                    rawBasePeriodMarks
-                }
-                val periodMarks = if (basePeriodMarks.isNotEmpty() && periodMarksByDate.isNotEmpty()) {
-                    val baseIds = basePeriodMarks.mapNotNull { it.id.takeIf(String::isNotBlank) }.toHashSet()
-                    val extraFromAll = periodMarksByDate.filter { it.id.isBlank() || it.id !in baseIds }
-                    (extraFromAll + basePeriodMarks).sortedWith(
-                        compareByDescending<MarkItem> { it.createdAt ?: it.date }
-                            .thenByDescending { it.id.toLongOrNull() ?: 0L }
-                    )
-                } else if (basePeriodMarks.isNotEmpty()) {
-                    basePeriodMarks
-                } else {
-                    periodMarksByDate
-                }
-
-                val hasExtraFromMarks = basePeriodMarks.isNotEmpty() && periodMarks.size > basePeriodMarks.size
-                val periodAvg = if (!hasExtraFromMarks && (matchingPeriod?.average ?: 0.0) > 0.0) {
-                    matchingPeriod!!.average
-                } else if (periodMarks.isNotEmpty()) {
-                    val valid = periodMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-                    if (valid.isNotEmpty()) {
-                        if (showWeightedGpa) {
-                            val wSum = valid.sumOf { it.effectiveValue * it.weight }
-                            val wTotal = valid.sumOf { it.weight }
-                            if (wTotal > 0.0) wSum / wTotal else 0.0
-                        } else {
-                            valid.map { it.effectiveValue }.average()
-                        }
-                    } else 0.0
-                } else 0.0
-
-                // Финальная аттестационная оценка:
-                // 1) Из конкретного периода в API (matchingPeriod.fixedValue)
-                // 2) Либо, если periods не возвращены API, финальная оценка принадлежит последней завершенной четверти
-                val isCompletedPeriod = selectedPeriod.endDate.isNotBlank() && selectedPeriod.endDate < today
-                val periodFinalMark = matchingPeriod?.fixedValue
-                    ?: if (isCompletedPeriod && (latestCompletedPeriod == null || selectedPeriod.id == latestCompletedPeriod.id)) {
-                        subj.finalMark
-                    } else null
-
-                subj.copy(
-                    averageMark = periodAvg,
-                    finalMark = periodFinalMark,
-                    marks = periodMarks
-                )
-            }
+    val displaySubjectSummaries = remember(subjectSummaries, selectedPeriod, showWeightedGpa, latestCompletedPeriod, todayDateStr) {
+        subjectSummaries.map { subj ->
+            ru.mesh.expressive.util.DateUtils.scopeSubjectToPeriod(
+                subj = subj,
+                period = selectedPeriod,
+                showWeighted = showWeightedGpa,
+                latestCompletedPeriod = latestCompletedPeriod,
+                today = todayDateStr
+            )
         }
     }
 
@@ -362,11 +298,83 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            Text(
-                                text = periodSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                            )
+                            var showPeriodModeMenu by remember { mutableStateOf(false) }
+                            val periodModeOptions = remember {
+                                listOf(
+                                    "AUTO" to "Авто",
+                                    "SEMESTERS" to "Полугодия",
+                                    "QUARTERS" to "Четверти",
+                                    "TRIMESTERS" to "Триместры",
+                                    "MODULES" to "Модули"
+                                )
+                            }
+                            val currentModeLabel = periodModeOptions.firstOrNull { it.first == studyPeriodMode }?.second ?: "Авто"
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = periodSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                Box {
+                                    Surface(
+                                        onClick = { showPeriodModeMenu = true },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Tune,
+                                                contentDescription = "Система периодов",
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = currentModeLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                    DropdownMenu(
+                                        expanded = showPeriodModeMenu,
+                                        onDismissRequest = { showPeriodModeMenu = false }
+                                    ) {
+                                        periodModeOptions.forEach { (modeKey, modeLabel) ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = modeLabel,
+                                                        fontWeight = if (modeKey == studyPeriodMode) FontWeight.Bold else FontWeight.Normal
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    if (modeKey == studyPeriodMode) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                },
+                                                onClick = {
+                                                    viewModel.setStudyPeriodMode(modeKey)
+                                                    showPeriodModeMenu = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

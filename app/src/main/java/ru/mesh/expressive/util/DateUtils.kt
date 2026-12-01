@@ -184,8 +184,8 @@ object DateUtils {
         val nextYear = startYear + 1
         val raw = when (mode) {
             "SEMESTERS" -> listOf(
-                StudyPeriodOption("sem_1", "1 полугодие", "1 полуг.", "$startYear-09-01", "$startYear-12-30", false),
-                StudyPeriodOption("sem_2", "2 полугодие", "2 полуг.", "$nextYear-01-11", "$nextYear-05-31", false)
+                StudyPeriodOption("sem_1", "1 полугодие", "1 полуг.", "$startYear-09-01", "$startYear-12-31", false),
+                StudyPeriodOption("sem_2", "2 полугодие", "2 полуг.", "$nextYear-01-01", "$nextYear-06-30", false)
             )
             "TRIMESTERS" -> listOf(
                 StudyPeriodOption("trim_1", "1 триместр", "1 трим.", "$startYear-09-01", "$startYear-11-20", false),
@@ -421,6 +421,89 @@ object DateUtils {
         val gradeNum = Regex("^(\\d+)").find((className as String?)?.trim().orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
         val fallbackMode = if (gradeNum != null && gradeNum >= 10) "SEMESTERS" else "QUARTERS"
         return buildFallbackPeriods(fallbackMode, startYear, today)
+    }
+
+    /**
+     * Фильтрует оценки предмета и пересчитывает средний балл / итоговую оценку под выбранный период.
+     */
+    fun scopeSubjectToPeriod(
+        subj: SubjectSummary,
+        period: StudyPeriodOption,
+        showWeighted: Boolean,
+        latestCompletedPeriod: StudyPeriodOption?,
+        today: String
+    ): SubjectSummary {
+        if (period.id == "all") {
+            val yearAvg = if (subj.marks.isNotEmpty()) {
+                subj.getEffectiveAverage(showWeighted).takeIf { it > 0.0 } ?: subj.averageMark
+            } else {
+                subj.averageMark
+            }
+            return subj.copy(averageMark = yearAvg)
+        }
+
+        val matchingPeriod = subj.periods.firstOrNull { p ->
+            p.title.contains(period.title, ignoreCase = true) ||
+                period.title.contains(p.title, ignoreCase = true)
+        }
+
+        val periodMarksByDate = if (period.startDate.isNotBlank() && period.endDate.isNotBlank()) {
+            subj.marks.filter { m ->
+                val mDate = m.date.substringBefore("T").trim()
+                mDate.isNotBlank() && mDate in period.startDate..period.endDate
+            }
+        } else {
+            emptyList()
+        }
+        val rawBasePeriodMarks = matchingPeriod?.marks.orEmpty()
+        val basePeriodMarks = if (period.startDate.isNotBlank() && period.endDate.isNotBlank()) {
+            rawBasePeriodMarks.filter { m ->
+                val mDate = m.date.substringBefore("T").trim()
+                mDate.isBlank() || mDate in period.startDate..period.endDate
+            }
+        } else {
+            rawBasePeriodMarks
+        }
+        val periodMarks = if (basePeriodMarks.isNotEmpty() && periodMarksByDate.isNotEmpty()) {
+            val baseIds = basePeriodMarks.mapNotNull { it.id.takeIf(String::isNotBlank) }.toHashSet()
+            val extraFromAll = periodMarksByDate.filter { it.id.isBlank() || it.id !in baseIds }
+            (extraFromAll + basePeriodMarks).sortedWith(
+                compareByDescending<ru.mesh.expressive.data.model.MarkItem> { it.createdAt ?: it.date }
+                    .thenByDescending { it.id.toLongOrNull() ?: 0L }
+            )
+        } else if (basePeriodMarks.isNotEmpty()) {
+            basePeriodMarks
+        } else {
+            periodMarksByDate
+        }
+
+        val hasExtraFromMarks = basePeriodMarks.isNotEmpty() && periodMarks.size > basePeriodMarks.size
+        val periodAvg = if (!hasExtraFromMarks && (matchingPeriod?.average ?: 0.0) > 0.0) {
+            matchingPeriod!!.average
+        } else if (periodMarks.isNotEmpty()) {
+            val valid = periodMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
+            if (valid.isNotEmpty()) {
+                if (showWeighted) {
+                    val wSum = valid.sumOf { it.effectiveValue * it.weight }
+                    val wTotal = valid.sumOf { it.weight }
+                    if (wTotal > 0.0) wSum / wTotal else 0.0
+                } else {
+                    valid.map { it.effectiveValue }.average()
+                }
+            } else 0.0
+        } else 0.0
+
+        val isCompletedPeriod = period.endDate.isNotBlank() && period.endDate < today
+        val periodFinalMark = matchingPeriod?.fixedValue
+            ?: if (isCompletedPeriod && (latestCompletedPeriod == null || period.id == latestCompletedPeriod.id)) {
+                subj.finalMark
+            } else null
+
+        return subj.copy(
+            averageMark = periodAvg,
+            finalMark = periodFinalMark,
+            marks = periodMarks
+        )
     }
 
     /**

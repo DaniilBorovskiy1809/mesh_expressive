@@ -496,8 +496,50 @@ class MeshMainViewModel(
 
     val activeGpa: StateFlow<Double> = combine(
         subjectSummaries,
-        studentProfile
-    ) { subjects, profile ->
+        studentProfile,
+        _studyPeriodMode,
+        _showWeightedGpa,
+        periodsSchedules,
+        corePeriods
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val subjects = values[0] as List<SubjectSummary>
+        val profile = values[1] as StudentProfile
+        val periodMode = values[2] as String
+        val weighted = values[3] as Boolean
+        @Suppress("UNCHECKED_CAST")
+        val schedules = values[4] as List<PeriodScheduleItemDTO>
+        @Suppress("UNCHECKED_CAST")
+        val core = values[5] as List<CorePeriodItemDTO>
+
+        if (periodMode != "AUTO" && subjects.isNotEmpty()) {
+            val periods = ru.mesh.expressive.util.DateUtils.resolveStudyPeriods(
+                periodsSchedules = schedules,
+                subjectSummaries = subjects,
+                periodMode = periodMode,
+                className = profile.className,
+                corePeriods = core
+            )
+            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
+            val current = periods.firstOrNull { it.isCurrent }
+            val latestCompleted = periods.filter { it.endDate.isNotBlank() && it.endDate < today }.maxByOrNull { it.endDate }
+            val targetPeriod = current ?: latestCompleted ?: periods.lastOrNull()
+            if (targetPeriod != null) {
+                val scopedAvgs = subjects.map { subj ->
+                    ru.mesh.expressive.util.DateUtils.scopeSubjectToPeriod(
+                        subj = subj,
+                        period = targetPeriod,
+                        showWeighted = weighted,
+                        latestCompletedPeriod = latestCompleted,
+                        today = today
+                    ).averageMark
+                }.filter { it > 0.0 }
+                if (scopedAvgs.isNotEmpty()) {
+                    return@combine scopedAvgs.average()
+                }
+            }
+        }
+
         val avgs = subjects.map { it.averageMark }.filter { it > 0.0 }
         if (avgs.isNotEmpty()) {
             avgs.average()
