@@ -95,8 +95,6 @@ fun SoftSkillsScreenContent(
     onSaveSurvey: (Map<Long, Long>, (Boolean) -> Unit) -> Unit,
     onDeleteSurvey: () -> Unit
 ) {
-    val context = LocalContext.current
-    var showRawApiDetails by remember { mutableStateOf(false) }
     var showSurveySheet by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var sheetError by remember { mutableStateOf<String?>(null) }
@@ -310,20 +308,6 @@ fun SoftSkillsScreenContent(
                     }
                 }
             }
-
-            // 7. Full API Metadata & Raw IDs Card
-            item {
-                ApiTelemetryCard(
-                    state = state,
-                    expanded = showRawApiDetails,
-                    onToggle = { showRawApiDetails = !showRawApiDetails },
-                    onCopyDump = { dump ->
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        clipboard?.setPrimaryClip(ClipData.newPlainText("soft_skills_api", dump))
-                        Toast.makeText(context, "Данные API скопированы", Toast.LENGTH_SHORT).show()
-                    }
-                )
-            }
         }
     }
 
@@ -352,7 +336,7 @@ fun SoftSkillsScreenContent(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("Удалить самооценку?") },
             text = {
-                Text("Будет отправлен DELETE /survey/${state.studentSurveyId} за период «${state.selectedPeriod?.periodName.orEmpty()}».")
+                Text("Самооценка за период «${state.selectedPeriod?.periodName.orEmpty()}» будет удалена.")
             },
             confirmButton = {
                 TextButton(
@@ -680,21 +664,9 @@ private fun TeacherDeanonSection(
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.End,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Surface(
-                                    shape = PillShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                                ) {
-                                    Text(
-                                        text = "staff_id: ${teacher.staffId}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
                                 Surface(
                                     shape = PillShape,
                                     color = scoreColor.copy(alpha = 0.16f)
@@ -724,11 +696,7 @@ private fun TeacherDeanonSection(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = buildString {
-                                    append("survey_id: ${teacher.surveyId ?: "—"}")
-                                    append(" • org: ${teacher.organizationId}")
-                                    append(" • ответов: ${teacher.answeredCount}")
-                                },
+                                text = "Ответов: ${teacher.answeredCount}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -772,7 +740,7 @@ private fun SkillGroupHeader(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "question_group_id: ${group.groupId} • вопросов: ${group.questions.size}",
+                text = "Вопросов: ${group.questions.size}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -820,27 +788,12 @@ private fun SkillQuestionCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Question Header
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "${question.questionNumber}. ${question.questionText}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = buildString {
-                        append("question_id: ${question.questionId}")
-                        if (question.studentAnswerId != null) {
-                            append(" • student_ans_id: ${question.studentAnswerId}")
-                        }
-                        if (question.studentRecordId != null) {
-                            append(" • rec_id: ${question.studentRecordId}")
-                        }
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = "${question.questionNumber}. ${question.questionText}",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
 
             // Teacher Bar (как на скрине от .42)
             SkillProgressRow(
@@ -900,7 +853,7 @@ private fun SkillQuestionCard(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${entry.answerText} • ans_id=${entry.answerId}, id=${entry.answerRecordId}",
+                                        text = entry.answerText,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -1000,110 +953,6 @@ private fun SkillProgressRow(
     }
 }
 
-@Composable
-private fun ApiTelemetryCard(
-    state: SoftSkillsUiState,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    onCopyDump: (String) -> Unit
-) {
-    val dumpText = remember(state) {
-        buildString {
-            appendLine("student_person_id: ${state.studentPersonId}")
-            appendLine("organization_id: ${state.organizationId}")
-            appendLine("parallel: ${state.parallel ?: "—"}")
-            appendLine("academic_year_id: ${state.selectedAcademicYearId ?: "—"} (${state.academicYearName})")
-            appendLine("period_id: ${state.selectedPeriodId ?: "—"} (${state.selectedPeriod?.periodName ?: "—"})")
-            appendLine("student_survey_id: ${state.studentSurveyId ?: "—"} (org=${state.studentSurveyOrgId ?: "—"})")
-            appendLine("total_questions_count: ${state.totalQuestionsCount}")
-            appendLine("periods (${state.periods.size}):")
-            state.periods.forEach { p ->
-                appendLine("  - id=${p.periodId}, name=${p.periodName}, current=${p.isCurrent}, teacher=${p.existTeacherAnswer}, student=${p.existStudentAnswer}, dates=${p.beginDate}..${p.endDate}")
-            }
-            appendLine("teachers (${state.teachers.size}):")
-            state.teachers.forEach { t ->
-                val subj = t.subjects.joinToString { "${it.subjectName}[id=${it.subjectId}]" }
-                appendLine("  - staff_id=${t.staffId}, org_id=${t.organizationId}, survey_id=${t.surveyId}, fio=${t.teacherFio}, subjects=[$subj]")
-            }
-            appendLine("answer_options (${state.answerOptions.size}):")
-            state.answerOptions.forEach { a ->
-                appendLine("  - answer_id=${a.answerId}, weight=${a.answerWeight}%, text=${a.answer}")
-            }
-        }.trimEnd()
-    }
-
-    Surface(
-        shape = ExpressiveCardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggle() },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Code,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "Все данные API (ID и структура)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "UUID, staff_id, survey_id, organization_id, веса ответов",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { onCopyDump(dumpText) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = "Скопировать",
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Icon(
-                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = null
-                    )
-                }
-            }
-
-            AnimatedVisibility(visible = expanded) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp)
-                ) {
-                    Text(
-                        text = dumpText,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SelfEvaluationModalSheet(
@@ -1138,11 +987,13 @@ private fun SelfEvaluationModalSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        windowInsets = WindowInsets(0, 0, 0, 0),
         shape = ExpressiveBottomSheetShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)

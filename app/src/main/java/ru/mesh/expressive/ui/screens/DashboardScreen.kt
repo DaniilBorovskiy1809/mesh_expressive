@@ -1,21 +1,26 @@
 package ru.mesh.expressive.ui.screens
 
+import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,15 +30,30 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.mesh.expressive.data.model.*
+import ru.mesh.expressive.ui.components.AddDashboardBlockMenu
+import ru.mesh.expressive.ui.components.DashboardEditorDock
+import ru.mesh.expressive.ui.components.DraggedBlockFloatingOverlay
+import ru.mesh.expressive.ui.components.EditableDashboardBlockWrapper
 import ru.mesh.expressive.ui.components.ExpressiveChipSegmentedToggle
 import ru.mesh.expressive.ui.components.ExpressiveHomeworkSegmentCard
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
+import ru.mesh.expressive.ui.components.RecentMarksDashboardSection
+import ru.mesh.expressive.ui.components.computeDashboardSpans
 import ru.mesh.expressive.ui.components.computeNextSchoolDayInfo
 import ru.mesh.expressive.ui.components.expressiveBounceClick
 import ru.mesh.expressive.ui.components.formatRussianTasksRemaining
@@ -43,6 +63,7 @@ import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.DashboardDay
 import ru.mesh.expressive.ui.viewmodel.MainTab
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
+import kotlin.math.roundToInt
 
 @Composable
 fun DashboardScreen(
@@ -62,6 +83,10 @@ fun DashboardScreen(
     val epguSyncError by viewModel.epguSyncError.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
     val customClubs by viewModel.customClubs.collectAsState()
+    val dashboardBlocks by viewModel.dashboardBlocks.collectAsState()
+    val isEditMode by viewModel.isDashboardEditMode.collectAsState()
+    val isLayoutModified by viewModel.isDashboardLayoutModified.collectAsState()
+    val recentMarks by viewModel.recentMarks.collectAsState()
 
     val todayIso = remember { java.time.LocalDate.now().toString() }
     val tomorrowIso = remember { java.time.LocalDate.now().plusDays(1).toString() }
@@ -88,18 +113,32 @@ fun DashboardScreen(
         epguSyncError = epguSyncError,
         isCollegeRegion = isCollegeRegion,
         isLoggedIn = viewModel.isLoggedIn,
+        dashboardBlocks = dashboardBlocks,
+        recentMarks = recentMarks,
+        isEditMode = isEditMode,
+        isLayoutModified = isLayoutModified,
         onRefresh = { viewModel.refreshData() },
         onNavigate = onNavigate,
         onSelectDashboardDay = { viewModel.selectDashboardDay(it) },
         onOpenLessonDetails = { viewModel.openLessonDetails(it) },
         onOpenHomeworkDetails = { viewModel.openHomeworkDetails(it) },
         onToggleHomework = { viewModel.toggleHomework(it) },
-        vacationsCard = {
-            ru.mesh.expressive.ui.components.VacationsCard(viewModel = viewModel)
+        onOpenMarkDetails = { viewModel.openMarkDetails(it) },
+        onMoveBlock = { from, to -> viewModel.moveDashboardBlock(from, to) },
+        onRemoveBlock = { viewModel.removeDashboardBlock(it) },
+        onAddBlock = { viewModel.addDashboardBlock(it) },
+        onResetBlocks = { viewModel.resetDashboardBlocks() },
+        onExitEditMode = { viewModel.exitDashboardEditMode() },
+        vacationsCard = { editMode ->
+            ru.mesh.expressive.ui.components.VacationsCard(
+                viewModel = viewModel,
+                showPlaceholderWhenEmpty = editMode
+            )
         }
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DashboardContent(
     profile: StudentProfile,
@@ -114,13 +153,23 @@ fun DashboardContent(
     epguSyncError: String? = null,
     isCollegeRegion: Boolean = false,
     isLoggedIn: Boolean,
+    dashboardBlocks: List<DashboardBlockType> = DashboardBlockType.defaultOrder(isCollegeRegion),
+    recentMarks: List<MarkItem> = emptyList(),
+    isEditMode: Boolean = false,
+    isLayoutModified: Boolean = false,
     onRefresh: () -> Unit,
     onNavigate: (MainTab) -> Unit,
     onSelectDashboardDay: (DashboardDay) -> Unit,
     onOpenLessonDetails: (LessonScheduleItem) -> Unit,
     onOpenHomeworkDetails: (HomeworkItem) -> Unit,
     onToggleHomework: (String) -> Unit,
-    vacationsCard: @Composable () -> Unit = {}
+    onOpenMarkDetails: (MarkItem) -> Unit = {},
+    onMoveBlock: (Int, Int) -> Unit = { _, _ -> },
+    onRemoveBlock: (DashboardBlockType) -> Unit = {},
+    onAddBlock: (DashboardBlockType) -> Unit = {},
+    onResetBlocks: () -> Unit = {},
+    onExitEditMode: () -> Unit = {},
+    vacationsCard: @Composable (Boolean) -> Unit = {}
 ) {
     val nextSchoolDayInfo = remember { computeNextSchoolDayInfo() }
     val dayTitle = nextSchoolDayInfo.dayTitle
@@ -143,111 +192,505 @@ fun DashboardContent(
     val totalInSectionPool = if (hasTomorrowSection) tomorrowPendingHw.size else allPendingHw.size
     val remainingCount = (totalInSectionPool - displayedHw.size).coerceAtLeast(0)
 
-    ExpressivePullToRefreshBox(
-        isRefreshing = isRefreshing,
-        onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize()
+    val gridState = rememberLazyGridState()
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val spans = remember(dashboardBlocks) { computeDashboardSpans(dashboardBlocks) }
+    val availableToAdd = remember(dashboardBlocks, isCollegeRegion) {
+        DashboardBlockType.entries.filter { (isCollegeRegion || !it.collegeOnly) && it !in dashboardBlocks }
+    }
+
+    var isAddMenuOpen by remember { mutableStateOf(false) }
+    var pendingScrollToBlock by remember { mutableStateOf<DashboardBlockType?>(null) }
+
+    var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var gridBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var trashBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    val blockBounds = remember { mutableStateMapOf<DashboardBlockType, Rect>() }
+
+    var draggedBlock by remember { mutableStateOf<DashboardBlockType?>(null) }
+    var dragInitialBounds by remember { mutableStateOf(Rect.Zero) }
+    var dragStartRootPos by remember { mutableStateOf(Offset.Zero) }
+    var dragDelta by remember { mutableStateOf(Offset.Zero) }
+    var isOverTrash by remember { mutableStateOf(false) }
+    var lastSwapAtMs by remember { mutableLongStateOf(0L) }
+    var lastSwappedWith by remember { mutableStateOf<DashboardBlockType?>(null) }
+
+    val currentBlocks by rememberUpdatedState(dashboardBlocks)
+
+    LaunchedEffect(isEditMode) {
+        if (!isEditMode) {
+            isAddMenuOpen = false
+            draggedBlock = null
+            dragDelta = Offset.Zero
+            isOverTrash = false
+        }
+    }
+
+    LaunchedEffect(pendingScrollToBlock, dashboardBlocks) {
+        val target = pendingScrollToBlock ?: return@LaunchedEffect
+        val idx = dashboardBlocks.indexOf(target)
+        if (idx >= 0) {
+            val itemOffset = if (!epguSyncError.isNullOrBlank()) 1 else 0
+            val demoOffset = if (!isLoggedIn) 1 else 0
+            gridState.animateScrollToItem(idx + itemOffset + demoOffset)
+            pendingScrollToBlock = null
+        }
+    }
+
+    // Плавный симметричный автоскролл сетки при поднесении элемента к верхнему или нижнему краю
+    LaunchedEffect(draggedBlock) {
+        val activeBlock = draggedBlock ?: return@LaunchedEffect
+        val edgeZonePx = density.run { 96.dp.toPx() }
+        val bottomDockClearancePx = density.run { 152.dp.toPx() }
+        val minStepPx = density.run { 3.5.dp.toPx() }
+        val maxStepPx = density.run { 9.dp.toPx() }
+        while (draggedBlock == activeBlock) {
+            if (!isOverTrash && gridBoundsInRoot != Rect.Zero) {
+                val pointerY = dragStartRootPos.y + dragDelta.y
+                val topTriggerY = gridBoundsInRoot.top + edgeZonePx
+                val bottomTriggerY = gridBoundsInRoot.bottom - bottomDockClearancePx
+                when {
+                    pointerY < topTriggerY -> {
+                        val fraction = ((topTriggerY - pointerY) / edgeZonePx).coerceIn(0.2f, 1f)
+                        val step = minStepPx + (maxStepPx - minStepPx) * fraction
+                        gridState.scrollBy(-step)
+                    }
+                    pointerY > bottomTriggerY -> {
+                        val fraction = ((pointerY - bottomTriggerY) / edgeZonePx).coerceIn(0.2f, 1f)
+                        val step = minStepPx + (maxStepPx - minStepPx) * fraction
+                        gridState.scrollBy(step)
+                    }
+                }
+            }
+            delay(16L)
+        }
+    }
+
+    BackHandler(enabled = isEditMode) {
+        if (isAddMenuOpen) {
+            isAddMenuOpen = false
+        } else {
+            onExitEditMode()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                rootOriginInRoot = coords.boundsInRoot().topLeft
+            }
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(top = 16.dp, bottom = 120.dp)
+        ExpressivePullToRefreshBox(
+            isRefreshing = isRefreshing && !isEditMode,
+            onRefresh = onRefresh,
+            enabled = !isEditMode,
+            modifier = Modifier.fillMaxSize()
         ) {
-            if (!epguSyncError.isNullOrBlank()) {
-                item(key = "epgu_sync_error") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = ExpressiveCardShape,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = epguSyncError,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.weight(1f)
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(2),
+                userScrollEnabled = draggedBlock == null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp)
+                    .onGloballyPositioned { coords ->
+                        gridBoundsInRoot = coords.boundsInRoot()
+                    },
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(top = 16.dp, bottom = 120.dp)
+            ) {
+                if (!epguSyncError.isNullOrBlank()) {
+                    item(key = "epgu_sync_error", span = { GridItemSpan(2) }) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = ExpressiveCardShape,
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer
                             )
-                            TextButton(onClick = onRefresh) {
-                                Text("Повторить")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = epguSyncError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = onRefresh) {
+                                    Text("Повторить")
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            // Demo Mode Banner
-            if (!isLoggedIn) {
-                item(key = "demo_banner") {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(ExpressiveCardShape)
-                            .clickable { onNavigate(MainTab.AUTH) },
-                        shape = ExpressiveCardShape,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                        )
-                    ) {
-                        Row(
+                if (!isLoggedIn) {
+                    item(key = "demo_banner", span = { GridItemSpan(2) }) {
+                        Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .clip(ExpressiveCardShape)
+                                .clickable(enabled = !isEditMode) { onNavigate(MainTab.AUTH) },
+                            shape = ExpressiveCardShape,
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                            )
                         ) {
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Info,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = "Демонстрационный режим",
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                        Text(
+                                            text = "Данные вымышлены. Нажмите для входа через mos.ru",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                                        )
+                                    }
+                                }
                                 Icon(
-                                    imageVector = Icons.Rounded.Info,
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onTertiaryContainer
                                 )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = "Демонстрационный режим",
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                                    )
-                                    Text(
-                                        text = "Данные вымышлены. Нажмите для входа через mos.ru",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
-                                    )
-                                }
                             }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
                         }
                     }
                 }
-            }
 
-            // 1. Expressive Header
-            item(key = "profile_header") {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = ExpressiveHeroShape,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
-                ) {
+                if (dashboardBlocks.isEmpty()) {
+                    item(key = "dashboard_empty_blocks", span = { GridItemSpan(2) }) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = ExpressiveCardShape,
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DashboardCustomize,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Text(
+                                    text = "На главном экране нет блоков",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (isEditMode) {
+                                        "Нажмите «+ Элемент» внизу, чтобы добавить нужные карточки"
+                                    } else {
+                                        "Откройте «Настройки → Внешний вид → Редактор главной», чтобы настроить экран"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                itemsIndexed(
+                    items = dashboardBlocks,
+                    key = { _, block -> block.name },
+                    span = { index, _ -> GridItemSpan(spans.getOrElse(index) { 2 }) }
+                ) { index, block ->
+                    val spanCount = spans.getOrElse(index) { 2 }
+                    val partnerBlock = when {
+                        spanCount != 1 -> null
+                        index > 0 && spans.getOrElse(index - 1) { 2 } == 1 && (index == 1 || spans.getOrElse(index - 2) { 2 } == 2) ->
+                            dashboardBlocks.getOrNull(index - 1)
+                        else -> dashboardBlocks.getOrNull(index + 1)
+                    }
+                    val pairedCompactHeight: Dp? = when {
+                        spanCount != 1 -> null
+                        block == DashboardBlockType.GPA_CARD || block == DashboardBlockType.MEALS_CARD -> 140.dp
+                        partnerBlock == DashboardBlockType.GPA_CARD || partnerBlock == DashboardBlockType.MEALS_CARD -> 140.dp
+                        else -> 86.dp
+                    }
+
+                    val outlineShape = when (block) {
+                        DashboardBlockType.PROFILE_HEADER -> ExpressiveHeroShape
+                        DashboardBlockType.SCHEDULE, DashboardBlockType.HOMEWORK -> RoundedCornerShape(20.dp)
+                        else -> ExpressiveCardShape
+                    }
+
+                    EditableDashboardBlockWrapper(
+                        block = block,
+                        isEditMode = isEditMode,
+                        isBeingDragged = draggedBlock == block,
+                        outlineShape = outlineShape,
+                        modifier = Modifier.animateItemPlacement(
+                            animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f)
+                        ),
+                        onBoundsChanged = { rect ->
+                            blockBounds[block] = rect
+                        },
+                        onDragStart = { startRootPos, cardBounds ->
+                            isAddMenuOpen = false
+                            draggedBlock = block
+                            dragStartRootPos = startRootPos
+                            dragInitialBounds = cardBounds
+                            dragDelta = Offset.Zero
+                            isOverTrash = false
+                            lastSwappedWith = null
+                        },
+                        onDragDelta = { delta ->
+                            dragDelta += delta
+                            val pointerRoot = dragStartRootPos + dragDelta
+                            val maxGhostPx = density.run { 340.dp.toPx() }
+                            val ghostTopLeft = dragInitialBounds.topLeft + dragDelta
+                            val ghostCenter = Offset(
+                                ghostTopLeft.x + dragInitialBounds.width / 2f,
+                                ghostTopLeft.y + dragInitialBounds.height.coerceAtMost(maxGhostPx) / 2f
+                            )
+                            val hoveringTrash = trashBoundsInRoot != Rect.Zero &&
+                                (trashBoundsInRoot.contains(pointerRoot) || trashBoundsInRoot.contains(ghostCenter))
+                            if (hoveringTrash != isOverTrash) {
+                                if (hoveringTrash) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                                isOverTrash = hoveringTrash
+                            }
+
+                            if (!hoveringTrash && draggedBlock != null) {
+                                val prevTarget = lastSwappedWith
+                                if (prevTarget != null && blockBounds[prevTarget]?.contains(pointerRoot) != true) {
+                                    lastSwappedWith = null
+                                }
+                                val nowMs = SystemClock.uptimeMillis()
+                                if (nowMs - lastSwapAtMs >= 165L) {
+                                    val activeList = currentBlocks
+                                    val fromIdx = activeList.indexOf(draggedBlock)
+                                    val targetBlock = activeList.firstOrNull { candidate ->
+                                        candidate != draggedBlock &&
+                                            candidate != lastSwappedWith &&
+                                            blockBounds[candidate]?.contains(pointerRoot) == true
+                                    }
+                                    val toIdx = if (targetBlock != null) activeList.indexOf(targetBlock) else -1
+                                    if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                                        lastSwapAtMs = nowMs
+                                        lastSwappedWith = targetBlock
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onMoveBlock(fromIdx, toIdx)
+                                    }
+                                }
+                            }
+                        },
+                        onDragEnd = {
+                            val finishedBlock = draggedBlock
+                            val shouldDelete = isOverTrash && finishedBlock != null
+                            draggedBlock = null
+                            dragDelta = Offset.Zero
+                            isOverTrash = false
+                            lastSwappedWith = null
+                            lastSwappedWith = null
+                            if (shouldDelete && finishedBlock != null) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                blockBounds.remove(finishedBlock)
+                                onRemoveBlock(finishedBlock)
+                            }
+                        }
+                    ) {
+                        DashboardBlockItemContent(
+                            block = block,
+                            pairedCompactHeight = pairedCompactHeight,
+                            profile = profile,
+                            scheduleToday = scheduleToday,
+                            scheduleTomorrow = scheduleTomorrow,
+                            homeworkList = homeworkList,
+                            meals = meals,
+                            dashboardDay = dashboardDay,
+                            isCompactSchedule = isCompactSchedule,
+                            activeGpa = activeGpa,
+                            recentMarks = recentMarks,
+                            sectionTitle = sectionTitle,
+                            dayTitle = dayTitle,
+                            hasTomorrowSection = hasTomorrowSection,
+                            tomorrowAllHw = tomorrowAllHw,
+                            tomorrowPendingHw = tomorrowPendingHw,
+                            allPendingHw = allPendingHw,
+                            displayedHw = displayedHw,
+                            remainingCount = remainingCount,
+                            isEditMode = isEditMode,
+                            onNavigate = onNavigate,
+                            onSelectDashboardDay = onSelectDashboardDay,
+                            onOpenLessonDetails = onOpenLessonDetails,
+                            onOpenHomeworkDetails = onOpenHomeworkDetails,
+                            onToggleHomework = onToggleHomework,
+                            onOpenMarkDetails = onOpenMarkDetails,
+                            vacationsCard = vacationsCard
+                        )
+                    }
+                }
+            }
+        }
+
+        // Плавающий перетаскиваемый элемент с тряской поверх всего контента
+        val activeDragged = draggedBlock
+        if (isEditMode && activeDragged != null && dragInitialBounds != Rect.Zero) {
+            val ghostWidthDp = with(density) { dragInitialBounds.width.toDp() }
+            val topLeftLocal = IntOffset(
+                x = (dragInitialBounds.left + dragDelta.x - rootOriginInRoot.x).roundToInt(),
+                y = (dragInitialBounds.top + dragDelta.y - rootOriginInRoot.y).roundToInt()
+            )
+            val draggedShape = when (activeDragged) {
+                DashboardBlockType.PROFILE_HEADER -> ExpressiveHeroShape
+                DashboardBlockType.SCHEDULE, DashboardBlockType.HOMEWORK -> RoundedCornerShape(20.dp)
+                else -> ExpressiveCardShape
+            }
+            DraggedBlockFloatingOverlay(
+                cardTopLeftOffset = topLeftLocal,
+                cardWidthDp = ghostWidthDp,
+                isOverTrash = isOverTrash,
+                outlineShape = draggedShape
+            ) {
+                DashboardBlockItemContent(
+                    block = activeDragged,
+                    pairedCompactHeight = with(density) { dragInitialBounds.height.toDp() }.coerceAtMost(240.dp),
+                    profile = profile,
+                    scheduleToday = scheduleToday,
+                    scheduleTomorrow = scheduleTomorrow,
+                    homeworkList = homeworkList,
+                    meals = meals,
+                    dashboardDay = dashboardDay,
+                    isCompactSchedule = isCompactSchedule,
+                    activeGpa = activeGpa,
+                    recentMarks = recentMarks,
+                    sectionTitle = sectionTitle,
+                    dayTitle = dayTitle,
+                    hasTomorrowSection = hasTomorrowSection,
+                    tomorrowAllHw = tomorrowAllHw,
+                    tomorrowPendingHw = tomorrowPendingHw,
+                    allPendingHw = allPendingHw,
+                    displayedHw = displayedHw,
+                    remainingCount = remainingCount,
+                    isEditMode = true,
+                    onNavigate = {},
+                    onSelectDashboardDay = {},
+                    onOpenLessonDetails = {},
+                    onOpenHomeworkDetails = {},
+                    onToggleHomework = {},
+                    onOpenMarkDetails = {},
+                    vacationsCard = vacationsCard
+                )
+            }
+        }
+
+        // Выпадающее меню «+ Элемент» и нижний док редактора
+        if (isEditMode) {
+            AddDashboardBlockMenu(
+                visible = isAddMenuOpen && activeDragged == null,
+                availableBlocks = availableToAdd,
+                isLayoutModified = isLayoutModified,
+                profile = profile,
+                activeGpa = activeGpa,
+                meals = meals,
+                recentMarks = recentMarks,
+                onSelectBlock = { chosen ->
+                    isAddMenuOpen = false
+                    onAddBlock(chosen)
+                    pendingScrollToBlock = chosen
+                },
+                onResetDefault = {
+                    onResetBlocks()
+                    coroutineScope.launch { gridState.animateScrollToItem(0) }
+                },
+                onDismiss = { isAddMenuOpen = false },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+
+            DashboardEditorDock(
+                isDraggingBlock = activeDragged != null,
+                isOverTrash = isOverTrash,
+                availableToAddCount = availableToAdd.size,
+                isAddMenuOpen = isAddMenuOpen,
+                onDoneClick = onExitEditMode,
+                onToggleAddMenu = { isAddMenuOpen = !isAddMenuOpen },
+                onTrashBoundsChanged = { trashBoundsInRoot = it },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DashboardBlockItemContent(
+    block: DashboardBlockType,
+    pairedCompactHeight: Dp?,
+    profile: StudentProfile,
+    scheduleToday: List<LessonScheduleItem>,
+    scheduleTomorrow: List<LessonScheduleItem>,
+    homeworkList: List<HomeworkItem>,
+    meals: MealsBalance,
+    dashboardDay: DashboardDay,
+    isCompactSchedule: Boolean,
+    activeGpa: Double,
+    recentMarks: List<MarkItem>,
+    sectionTitle: String,
+    dayTitle: String,
+    hasTomorrowSection: Boolean,
+    tomorrowAllHw: List<HomeworkItem>,
+    tomorrowPendingHw: List<HomeworkItem>,
+    allPendingHw: List<HomeworkItem>,
+    displayedHw: List<HomeworkItem>,
+    remainingCount: Int,
+    isEditMode: Boolean,
+    onNavigate: (MainTab) -> Unit,
+    onSelectDashboardDay: (DashboardDay) -> Unit,
+    onOpenLessonDetails: (LessonScheduleItem) -> Unit,
+    onOpenHomeworkDetails: (HomeworkItem) -> Unit,
+    onToggleHomework: (String) -> Unit,
+    onOpenMarkDetails: (MarkItem) -> Unit,
+    vacationsCard: @Composable (Boolean) -> Unit
+) {
+    when (block) {
+        DashboardBlockType.PROFILE_HEADER -> {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = ExpressiveHeroShape,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                )
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -255,7 +698,6 @@ fun DashboardContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val initials = "${profile.firstName.firstOrNull() ?: 'М'}${profile.lastName.firstOrNull() ?: 'Э'}"
-                    // 7-Sided Cookie Avatar
                     Box(
                         modifier = Modifier
                             .size(64.dp)
@@ -320,229 +762,257 @@ fun DashboardContent(
             }
         }
 
-        // 2. Overview Row: GPA & Moskvionok Balance
-        item(key = "overview_row") {
-            Row(
+        DashboardBlockType.GPA_CARD -> {
+            val heightModifier = if (pairedCompactHeight != null) {
+                Modifier.height(pairedCompactHeight)
+            } else {
+                Modifier.defaultMinSize(minHeight = 120.dp)
+            }
+            Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .then(heightModifier)
+                    .expressiveBounceClick { if (!isEditMode) onNavigate(MainTab.MARKS) },
+                shape = ExpressiveCardShape,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                )
             ) {
-                // GPA Card
-                Card(
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .expressiveBounceClick { onNavigate(MainTab.MARKS) },
-                    shape = ExpressiveCardShape,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                    )
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Ср. балл",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.TrendingUp,
-                                    contentDescription = null,
-                                    tint = ScoreGreen,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = if (activeGpa > 0.0) String.format(java.util.Locale.getDefault(), "%.2f", activeGpa) else "—",
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (activeGpa > 0.0) ScoreGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Box(
+                    Column {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(22.dp),
-                            contentAlignment = Alignment.CenterStart
+                                .padding(end = if (isEditMode) 28.dp else 0.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (activeGpa > 0.0) "Текущий период" else "Оценок пока нет",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = "Ср. балл",
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Icon(
+                                imageVector = Icons.Rounded.TrendingUp,
+                                contentDescription = null,
+                                tint = ScoreGreen,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = if (activeGpa > 0.0) String.format(java.util.Locale.getDefault(), "%.2f", activeGpa) else "—",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (activeGpa > 0.0) ScoreGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                }
 
-                // Москвёнок (Питание) Card
-                Card(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .expressiveBounceClick { onNavigate(MainTab.MEALS) },
-                    shape = ExpressiveCardShape,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                    )
-                ) {
-                    Column(
+                    Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
+                            .fillMaxWidth()
+                            .height(22.dp),
+                        contentAlignment = Alignment.CenterStart
                     ) {
-                        Column {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Москвёнок",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.Restaurant,
-                                    contentDescription = null,
-                                    tint = MoskvionokBlue,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = String.format(java.util.Locale.getDefault(), "%.2f ₽", meals.clientBalanceRub),
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(22.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            Text(
-                                text = if (meals.hotMealSubscribed) "Горячее питание" else "Баланс счёта",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = if (activeGpa > 0.0) "Текущий период" else "Оценок пока нет",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
         }
 
-        if (isCollegeRegion) {
-            item(key = "college_quick_actions") {
+        DashboardBlockType.MEALS_CARD -> {
+            val heightModifier = if (pairedCompactHeight != null) {
+                Modifier.height(pairedCompactHeight)
+            } else {
+                Modifier.defaultMinSize(minHeight = 120.dp)
+            }
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(heightModifier)
+                    .expressiveBounceClick { if (!isEditMode) onNavigate(MainTab.MEALS) },
+                shape = ExpressiveCardShape,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = if (isEditMode) 28.dp else 0.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Москвёнок",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Restaurant,
+                                contentDescription = null,
+                                tint = MoskvionokBlue,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = String.format(java.util.Locale.getDefault(), "%.2f ₽", meals.clientBalanceRub),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(22.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(
+                            text = if (meals.hotMealSubscribed) "Горячее питание" else "Баланс счёта",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        DashboardBlockType.COLLEGE_STUDENT_CARD -> {
+            val heightModifier = if (pairedCompactHeight != null) {
+                Modifier.height(pairedCompactHeight)
+            } else {
+                Modifier.defaultMinSize(minHeight = 82.dp)
+            }
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(heightModifier)
+                    .expressiveBounceClick { if (!isEditMode) onNavigate(MainTab.STUDENT_CARD) },
+                shape = ExpressiveCardShape,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Badge,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Студенческий",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            text = "QR и билет",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+            }
+        }
+
+        DashboardBlockType.COLLEGE_GRADEBOOK_CARD -> {
+            val heightModifier = if (pairedCompactHeight != null) {
+                Modifier.height(pairedCompactHeight)
+            } else {
+                Modifier.defaultMinSize(minHeight = 82.dp)
+            }
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(heightModifier)
+                    .expressiveBounceClick { if (!isEditMode) onNavigate(MainTab.GRADEBOOK) },
+                shape = ExpressiveCardShape,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MenuBook,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Зачётка",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = if (profile.gradeBookNumber.isNotBlank()) "№ ${profile.gradeBookNumber}" else "Аттестация и ГИА",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        DashboardBlockType.RECENT_MARKS -> {
+            RecentMarksDashboardSection(
+                recentMarks = recentMarks,
+                isEditMode = isEditMode,
+                onMarkClick = onOpenMarkDetails,
+                onNavigateToMarks = { onNavigate(MainTab.MARKS) }
+            )
+        }
+
+        DashboardBlockType.SCHEDULE -> {
+            val currentSchedule = if (dashboardDay == DashboardDay.TODAY) scheduleToday else scheduleTomorrow
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        horizontal = if (isEditMode) 10.dp else 0.dp,
+                        vertical = if (isEditMode) 10.dp else 2.dp
+                    ),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Card(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .expressiveBounceClick { onNavigate(MainTab.STUDENT_CARD) },
-                        shape = ExpressiveCardShape,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Badge,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "Студенческий",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                                Text(
-                                    text = "QR и билет",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
-                                )
-                            }
-                        }
-                    }
-
-                    Card(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .expressiveBounceClick { onNavigate(MainTab.GRADEBOOK) },
-                        shape = ExpressiveCardShape,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MenuBook,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "Зачётка",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Text(
-                                    text = if (profile.gradeBookNumber.isNotBlank()) "№ ${profile.gradeBookNumber}" else "Аттестация и ГИА",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Schedule Section with Segmented Toggle (Сегодня / Завтра)
-        item(key = "schedule_header") {
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
+                        .padding(end = if (isEditMode) 36.dp else 0.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -552,66 +1022,65 @@ fun DashboardContent(
                         fontWeight = FontWeight.Bold
                     )
 
-                    // Expressive Chip Segmented Selector (Чипсины)
                     ExpressiveChipSegmentedToggle(
                         items = listOf(DashboardDay.TODAY, DashboardDay.TOMORROW),
                         selectedItem = dashboardDay,
-                        onItemSelected = onSelectDashboardDay,
+                        onItemSelected = { if (!isEditMode) onSelectDashboardDay(it) },
                         label = { when (it) { DashboardDay.TODAY -> "Сегодня"; DashboardDay.TOMORROW -> "Завтра" } }
                     )
+                }
+
+                if (currentSchedule.isEmpty()) {
+                    ru.mesh.expressive.ui.components.ExpressiveEmptyState(
+                        title = "Здесь ничего нет",
+                        subtitle = "На выбранный день уроков в расписании нет",
+                        icon = Icons.Rounded.EventBusy
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        currentSchedule.forEach { lesson ->
+                            LessonCard(
+                                lesson = lesson,
+                                isCompact = isCompactSchedule,
+                                onClick = { if (!isEditMode) onOpenLessonDetails(lesson) }
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        val currentSchedule = if (dashboardDay == DashboardDay.TODAY) scheduleToday else scheduleTomorrow
-        if (currentSchedule.isEmpty()) {
-            item(key = "schedule_empty") {
-                ru.mesh.expressive.ui.components.ExpressiveEmptyState(
-                    title = "Здесь ничего нет",
-                    subtitle = "На выбранный день уроков в расписании нет",
-                    icon = Icons.Rounded.EventBusy
-                )
-            }
-        } else {
-            itemsIndexed(
-                items = currentSchedule,
-                key = { index, it -> "${index}_${it.id.ifBlank { "${dashboardDay.name}_${it.lessonNumber}_${it.startTime}_${it.subject}" }}" },
-                contentType = { _, _ -> "lesson" }
-            ) { _, lesson ->
-                LessonCard(
-                    lesson = lesson,
-                    isCompact = isCompactSchedule,
-                    onClick = { onOpenLessonDetails(lesson) }
+        DashboardBlockType.HOMEWORK -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        horizontal = if (isEditMode) 10.dp else 0.dp,
+                        vertical = if (isEditMode) 10.dp else 0.dp
+                    )
+            ) {
+                DashboardHomeworkSection(
+                    sectionTitle = sectionTitle,
+                    dayTitle = dayTitle,
+                    hasTomorrowSection = hasTomorrowSection,
+                    tomorrowAllHw = tomorrowAllHw,
+                    tomorrowPendingHw = tomorrowPendingHw,
+                    allPendingHw = allPendingHw,
+                    displayedHw = displayedHw,
+                    remainingCount = remainingCount,
+                    totalHomeworkCount = homeworkList.size,
+                    headerEndPadding = if (isEditMode) 36.dp else 0.dp,
+                    onNavigateToHomework = { if (!isEditMode) onNavigate(MainTab.HOMEWORK) },
+                    onOpenHomeworkDetails = { if (!isEditMode) onOpenHomeworkDetails(it) },
+                    onToggleHomework = { if (!isEditMode) onToggleHomework(it) }
                 )
             }
         }
 
-
-        item(key = "homework_section") {
-            Spacer(modifier = Modifier.height(6.dp))
-            DashboardHomeworkSection(
-                sectionTitle = sectionTitle,
-                dayTitle = dayTitle,
-                hasTomorrowSection = hasTomorrowSection,
-                tomorrowAllHw = tomorrowAllHw,
-                tomorrowPendingHw = tomorrowPendingHw,
-                allPendingHw = allPendingHw,
-                displayedHw = displayedHw,
-                remainingCount = remainingCount,
-                totalHomeworkCount = homeworkList.size,
-                onNavigateToHomework = { onNavigate(MainTab.HOMEWORK) },
-                onOpenHomeworkDetails = onOpenHomeworkDetails,
-                onToggleHomework = onToggleHomework
-            )
-        }
-
-        // Каникулы и учебные периоды внизу экрана
-        item(key = "vacations_card") {
-            Spacer(modifier = Modifier.height(6.dp))
-            vacationsCard()
+        DashboardBlockType.VACATIONS -> {
+            vacationsCard(isEditMode)
         }
     }
-}
 }
 
 @Composable
@@ -1120,6 +1589,7 @@ private fun DashboardHomeworkSection(
     displayedHw: List<HomeworkItem>,
     remainingCount: Int,
     totalHomeworkCount: Int,
+    headerEndPadding: Dp = 0.dp,
     onNavigateToHomework: () -> Unit,
     onOpenHomeworkDetails: (HomeworkItem) -> Unit,
     onToggleHomework: (String) -> Unit
@@ -1129,7 +1599,9 @@ private fun DashboardHomeworkSection(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = headerEndPadding),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1416,6 +1888,82 @@ fun DashboardScreenPreview() {
     }
 }
 
+@Preview(showBackground = true, device = "id:pixel_8", uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun DashboardScreenEditModePreview() {
+    MeshExpressiveTheme(darkTheme = true, accentId = "MONOCHROME") {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            DashboardContent(
+                profile = StudentProfile(
+                    firstName = "Александр",
+                    lastName = "Смирнов",
+                    className = "10 «А»",
+                    schoolName = "Школа № 1502",
+                    gpa = 4.82
+                ),
+                scheduleToday = listOf(
+                    LessonScheduleItem(
+                        id = "1",
+                        subject = "Алгебра и начала анализа",
+                        room = "304",
+                        startTime = "08:30",
+                        endTime = "09:15",
+                        teacherName = "Иванова Е. В."
+                    ),
+                    LessonScheduleItem(
+                        id = "2",
+                        subject = "Информатика",
+                        room = "214",
+                        startTime = "09:30",
+                        endTime = "10:15",
+                        teacherName = "Петров С. А.",
+                        isOngoing = true
+                    )
+                ),
+                scheduleTomorrow = emptyList(),
+                homeworkList = listOf(
+                    HomeworkItem(
+                        id = "101",
+                        subject = "Физика",
+                        description = "Подготовиться к лабораторной работе №3",
+                        targetDate = "Завтра",
+                        dueDate = "Завтра",
+                        isDone = false
+                    )
+                ),
+                meals = MealsBalance(clientBalanceRub = 450.50),
+                dashboardDay = DashboardDay.TODAY,
+                isCompactSchedule = false,
+                isRefreshing = false,
+                activeGpa = 4.82,
+                isLoggedIn = true,
+                dashboardBlocks = listOf(
+                    DashboardBlockType.PROFILE_HEADER,
+                    DashboardBlockType.GPA_CARD,
+                    DashboardBlockType.MEALS_CARD,
+                    DashboardBlockType.RECENT_MARKS,
+                    DashboardBlockType.SCHEDULE,
+                    DashboardBlockType.HOMEWORK
+                ),
+                recentMarks = listOf(
+                    MarkItem(id = "1", subject = "Алгебра", value = 5, rawValue = "5", weight = 2.0, date = "2026-12-01"),
+                    MarkItem(id = "2", subject = "Физика", value = 4, rawValue = "4", weight = 1.0, date = "2026-11-30"),
+                    MarkItem(id = "3", subject = "Информатика", value = 5, rawValue = "5", weight = 1.0, date = "2026-11-29")
+                ),
+                isEditMode = true,
+                isLayoutModified = true,
+                onRefresh = {},
+                onNavigate = {},
+                onSelectDashboardDay = {},
+                onOpenLessonDetails = {},
+                onOpenHomeworkDetails = {},
+                onToggleHomework = {},
+                vacationsCard = {}
+            )
+        }
+    }
+}
+
 @Preview(showBackground = true, widthDp = 412, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_NO)
 @Composable
 fun DashboardHomeworkSectionPreviewLight() {
@@ -1517,6 +2065,193 @@ fun DashboardHomeworkSectionPreviewDark() {
                     onToggleHomework = {}
                 )
             }
+        }
+    }
+}
+
+@Preview(showBackground = true, device = "id:pixel_8", uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun DashboardEditorDemoAddMenuPreview() {
+    MeshExpressiveTheme(darkTheme = true, accentId = "MONOCHROME") {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                DashboardContent(
+                    profile = StudentProfile(firstName = "Александр", lastName = "Смирнов", className = "10 «А»", schoolName = "Школа № 1502"),
+                    scheduleToday = listOf(
+                        LessonScheduleItem(id = "1", subject = "Алгебра", room = "304", startTime = "08:30", endTime = "09:15")
+                    ),
+                    scheduleTomorrow = emptyList(),
+                    homeworkList = listOf(
+                        HomeworkItem(id = "101", subject = "Физика", description = "Лабораторная №3", targetDate = "Завтра", dueDate = "Завтра", isDone = false)
+                    ),
+                    meals = MealsBalance(clientBalanceRub = 450.50),
+                    dashboardDay = DashboardDay.TODAY,
+                    isCompactSchedule = false,
+                    isRefreshing = false,
+                    activeGpa = 4.82,
+                    isLoggedIn = true,
+                    dashboardBlocks = listOf(
+                        DashboardBlockType.PROFILE_HEADER,
+                        DashboardBlockType.GPA_CARD,
+                        DashboardBlockType.MEALS_CARD,
+                        DashboardBlockType.SCHEDULE,
+                        DashboardBlockType.HOMEWORK
+                    ),
+                    isEditMode = true,
+                    isLayoutModified = false,
+                    onRefresh = {},
+                    onNavigate = {},
+                    onSelectDashboardDay = {},
+                    onOpenLessonDetails = {},
+                    onOpenHomeworkDetails = {},
+                    onToggleHomework = {},
+                    vacationsCard = {}
+                )
+                AddDashboardBlockMenu(
+                    visible = true,
+                    availableBlocks = listOf(DashboardBlockType.RECENT_MARKS, DashboardBlockType.VACATIONS),
+                    isLayoutModified = false,
+                    profile = StudentProfile(firstName = "Александр", className = "10 «А»"),
+                    activeGpa = 4.82,
+                    meals = MealsBalance(clientBalanceRub = 450.50),
+                    recentMarks = listOf(
+                        MarkItem(id = "1", subject = "Алгебра", value = 5, rawValue = "5", weight = 2.0, date = "2026-12-01"),
+                        MarkItem(id = "2", subject = "Физика", value = 4, rawValue = "4", weight = 1.0, date = "2026-11-30"),
+                        MarkItem(id = "3", subject = "История", value = 5, rawValue = "5", weight = 1.0, date = "2026-11-29")
+                    ),
+                    onSelectBlock = {},
+                    onResetDefault = {},
+                    onDismiss = {},
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true, device = "id:pixel_8", uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun DashboardEditorDemoDragPreview() {
+    MeshExpressiveTheme(darkTheme = true, accentId = "MONOCHROME") {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                DashboardContent(
+                    profile = StudentProfile(firstName = "Александр", lastName = "Смирнов", className = "10 «А»", schoolName = "Школа № 1502"),
+                    scheduleToday = listOf(
+                        LessonScheduleItem(id = "1", subject = "Алгебра", room = "304", startTime = "08:30", endTime = "09:15")
+                    ),
+                    scheduleTomorrow = emptyList(),
+                    homeworkList = listOf(
+                        HomeworkItem(id = "101", subject = "Физика", description = "Лабораторная №3", targetDate = "Завтра", dueDate = "Завтра", isDone = false)
+                    ),
+                    meals = MealsBalance(clientBalanceRub = 450.50),
+                    dashboardDay = DashboardDay.TODAY,
+                    isCompactSchedule = false,
+                    isRefreshing = false,
+                    activeGpa = 4.82,
+                    isLoggedIn = true,
+                    dashboardBlocks = listOf(
+                        DashboardBlockType.PROFILE_HEADER,
+                        DashboardBlockType.GPA_CARD,
+                        DashboardBlockType.RECENT_MARKS,
+                        DashboardBlockType.SCHEDULE,
+                        DashboardBlockType.HOMEWORK
+                    ),
+                    recentMarks = listOf(
+                        MarkItem(id = "1", subject = "Алгебра", value = 5, rawValue = "5", weight = 2.0, date = "2026-12-01"),
+                        MarkItem(id = "2", subject = "Физика", value = 4, rawValue = "4", weight = 1.0, date = "2026-11-30")
+                    ),
+                    isEditMode = true,
+                    isLayoutModified = true,
+                    onRefresh = {},
+                    onNavigate = {},
+                    onSelectDashboardDay = {},
+                    onOpenLessonDetails = {},
+                    onOpenHomeworkDetails = {},
+                    onToggleHomework = {},
+                    vacationsCard = {}
+                )
+                DraggedBlockFloatingOverlay(
+                    cardTopLeftOffset = IntOffset(170, 560),
+                    cardWidthDp = 180.dp,
+                    isOverTrash = true,
+                    outlineShape = ExpressiveCardShape
+                ) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp),
+                        shape = ExpressiveCardShape,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Москвёнок", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("450,50 ₽", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                            Text("Баланс счёта", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                DashboardEditorDock(
+                    isDraggingBlock = true,
+                    isOverTrash = true,
+                    availableToAddCount = 1,
+                    isAddMenuOpen = false,
+                    onDoneClick = {},
+                    onToggleAddMenu = {},
+                    onTrashBoundsChanged = {},
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true, device = "id:pixel_8", uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun DashboardEditorDemoAfterDeletePreview() {
+    MeshExpressiveTheme(darkTheme = true, accentId = "MONOCHROME") {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            DashboardContent(
+                profile = StudentProfile(firstName = "Александр", lastName = "Смирнов", className = "10 «А»", schoolName = "Школа № 1502"),
+                scheduleToday = listOf(
+                    LessonScheduleItem(id = "1", subject = "Алгебра", room = "304", startTime = "08:30", endTime = "09:15")
+                ),
+                scheduleTomorrow = emptyList(),
+                homeworkList = listOf(
+                    HomeworkItem(id = "101", subject = "Физика", description = "Лабораторная №3", targetDate = "Завтра", dueDate = "Завтра", isDone = false)
+                ),
+                meals = MealsBalance(clientBalanceRub = 450.50),
+                dashboardDay = DashboardDay.TODAY,
+                isCompactSchedule = false,
+                isRefreshing = false,
+                activeGpa = 4.82,
+                isLoggedIn = true,
+                dashboardBlocks = listOf(
+                    DashboardBlockType.PROFILE_HEADER,
+                    DashboardBlockType.GPA_CARD,
+                    DashboardBlockType.RECENT_MARKS,
+                    DashboardBlockType.SCHEDULE,
+                    DashboardBlockType.HOMEWORK
+                ),
+                recentMarks = listOf(
+                    MarkItem(id = "1", subject = "Алгебра", value = 5, rawValue = "5", weight = 2.0, date = "2026-12-01"),
+                    MarkItem(id = "2", subject = "Физика", value = 4, rawValue = "4", weight = 1.0, date = "2026-11-30")
+                ),
+                isEditMode = true,
+                isLayoutModified = true,
+                onRefresh = {},
+                onNavigate = {},
+                onSelectDashboardDay = {},
+                onOpenLessonDetails = {},
+                onOpenHomeworkDetails = {},
+                onToggleHomework = {},
+                vacationsCard = {}
+            )
         }
     }
 }

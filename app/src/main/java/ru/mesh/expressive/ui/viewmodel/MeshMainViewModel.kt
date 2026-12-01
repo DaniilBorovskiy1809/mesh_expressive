@@ -25,7 +25,7 @@ import ru.mesh.expressive.data.repository.AutoCompleteResult
 import ru.mesh.expressive.data.repository.MeshRepository
 
 enum class MainTab {
-    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, ATTENDANCE, MEALS, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
+    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, WORKBOOK, ATTENDANCE, MEALS, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
 }
 
 enum class DashboardDay {
@@ -200,6 +200,32 @@ class MeshMainViewModel(
     private val _drawerVisibleTabs = MutableStateFlow(parseDrawerVisibleTabs(sessionManager.drawerVisibleTabs))
     val drawerVisibleTabs: StateFlow<Set<MainTab>> = _drawerVisibleTabs.asStateFlow()
 
+    private val _rawDashboardBlocks = MutableStateFlow(parseDashboardBlocks(sessionManager.dashboardBlocksOrder))
+    val dashboardBlocks: StateFlow<List<DashboardBlockType>> = combine(_rawDashboardBlocks, isCollegeRegion) { custom, isCollege ->
+        if (custom == null) {
+            DashboardBlockType.defaultOrder(isCollege)
+        } else {
+            custom.filter { isCollege || !it.collegeOnly }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = parseDashboardBlocks(sessionManager.dashboardBlocksOrder)?.filter {
+            RegionRegistry.currentRegion.isCollege || !it.collegeOnly
+        } ?: DashboardBlockType.defaultOrder(RegionRegistry.currentRegion.isCollege)
+    )
+
+    val isDashboardLayoutModified: StateFlow<Boolean> = combine(_rawDashboardBlocks, isCollegeRegion) { custom, isCollege ->
+        custom != null && custom.filter { isCollege || !it.collegeOnly } != DashboardBlockType.defaultOrder(isCollege)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = false
+    )
+
+    private val _isDashboardEditMode = MutableStateFlow(false)
+    val isDashboardEditMode: StateFlow<Boolean> = _isDashboardEditMode.asStateFlow()
+
     private val _pendingMarkSubjectScroll = MutableStateFlow<String?>(null)
     val pendingMarkSubjectScroll: StateFlow<String?> = _pendingMarkSubjectScroll.asStateFlow()
 
@@ -367,6 +393,31 @@ class MeshMainViewModel(
     val scheduleTomorrow: StateFlow<List<LessonScheduleItem>> = repository.scheduleTomorrow
     val homeworkList: StateFlow<List<HomeworkItem>> = repository.homeworkList
     val subjectSummaries: StateFlow<List<SubjectSummary>> = repository.subjectSummaries
+    val recentMarks: StateFlow<List<MarkItem>> = repository.subjectSummaries
+        .map { summaries ->
+            summaries
+                .flatMap { subj ->
+                    subj.marks.map { m ->
+                        if (m.subject.isBlank()) m.copy(subject = subj.subject, subjectId = subj.subjectId)
+                        else m
+                    }
+                }
+                .distinctBy { m ->
+                    if (m.id.isNotBlank()) m.id
+                    else "${m.subject}_${m.date}_${m.rawValue}_${m.createdAt}"
+                }
+                .sortedWith(
+                    compareByDescending<MarkItem> {
+                        it.date.substringBefore("T").trim().ifBlank { it.createdAt?.substringBefore("T")?.trim().orEmpty() }
+                    }.thenByDescending {
+                        it.createdAt.orEmpty()
+                    }.thenByDescending {
+                        it.id.toLongOrNull() ?: 0L
+                    }
+                )
+                .take(15)
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val gamificationProfile: StateFlow<GamificationProfile> = repository.gamificationProfile
     val starLeaders: StateFlow<List<StarLeaderItem>> = repository.starLeaders
     val classmates: StateFlow<List<ClassmateItem>> = repository.classmates
@@ -388,6 +439,7 @@ class MeshMainViewModel(
     val govExams: StateFlow<List<GovExamItem>> = repository.govExams
     val egeOgeExams: StateFlow<List<EgeOgeExamDTO>> = repository.egeOgeExams
     val softSkillsState: StateFlow<SoftSkillsUiState> = repository.softSkillsState
+    val workbookState: StateFlow<WorkbookUiState> = repository.workbookState
     val isOffline: StateFlow<Boolean> = repository.isOffline
 
     val collegeStudentCard: StateFlow<StudentCardDTO?> = repository.collegeStudentCard
@@ -745,6 +797,25 @@ class MeshMainViewModel(
         if (sessionManager.isLoggedIn) {
             refreshData()
         }
+        // Отдельный поток автообновления оценок каждые 2 минуты (без лишней нагрузки на остальные эндпоинты)
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(2 * 60_000L)
+                if (sessionManager.isLoggedIn) {
+                    repository.refreshMarksOnly()
+                }
+            }
+        }
+        // Основной поток полного автообновления (по умолчанию раз в 15 минут)
+        viewModelScope.launch {
+            while (true) {
+                val intervalMin = _autoRefreshMinutes.value.coerceAtLeast(5)
+                kotlinx.coroutines.delay(intervalMin * 60_000L)
+                if (sessionManager.isLoggedIn) {
+                    repository.fetchRemoteData(forceRefresh = true)
+                }
+            }
+        }
         if (sessionManager.isAutoUpdatesAndCounterEnabled) {
             triggerBackgroundUpdateAndCounterCheck()
         }
@@ -864,6 +935,9 @@ class MeshMainViewModel(
             return
         }
         val cur = _currentTab.value
+        if (tab != MainTab.DASHBOARD && _isDashboardEditMode.value) {
+            _isDashboardEditMode.value = false
+        }
         if (tab != cur) {
             val homeTab = resolveStartTab()
             if (tab == homeTab) {
@@ -879,6 +953,8 @@ class MeshMainViewModel(
             updateCanNavigateBack()
             if (tab == MainTab.SOFT_SKILLS && softSkillsState.value.periods.isEmpty() && !softSkillsState.value.isLoading) {
                 loadSoftSkills()
+            } else if (tab == MainTab.WORKBOOK && workbookState.value.subjects.isEmpty() && workbookState.value.latestWorks.isEmpty() && !workbookState.value.isLoading) {
+                loadWorkbookOverview()
             } else if (tab == MainTab.STUDENT_CARD && collegeStudentCard.value == null && !isCollegeStudentCardLoading.value) {
                 loadCollegeStudentCard()
             } else if (tab == MainTab.CIRCLES && !isCircleSearching.value) {
@@ -955,6 +1031,92 @@ class MeshMainViewModel(
 
     fun clearSoftSkillsActionMessage() {
         repository.clearSoftSkillsActionMessage()
+    }
+
+    fun loadWorkbookOverview(forceRefresh: Boolean = false) {
+        viewModelScope.launch {
+            repository.fetchWorkbookOverview(forceRefresh = forceRefresh)
+        }
+    }
+
+    fun loadWorkbookSubjectWorks(subjectId: Long, startDate: String, endDate: String) {
+        viewModelScope.launch {
+            repository.fetchWorkbookSubjectWorks(subjectId, startDate, endDate)
+        }
+    }
+
+    fun loadWorkbookWorkDetail(lessonScheduleItemId: Long, workType: WorkbookWorkType) {
+        viewModelScope.launch {
+            repository.fetchWorkbookWorkDetail(lessonScheduleItemId, workType)
+        }
+    }
+
+    fun clearWorkbookDetail() {
+        repository.clearWorkbookDetail()
+    }
+
+    fun refreshActiveWorkbookLessons() {
+        viewModelScope.launch {
+            repository.refreshActiveWorkbookLessons()
+        }
+    }
+
+    fun uploadWorkbookPhoto(
+        lessonId: Long,
+        uri: android.net.Uri,
+        context: android.content.Context,
+        variant: Int? = null
+    ) {
+        viewModelScope.launch {
+            try {
+                val resolver = context.contentResolver
+                val mimeType = resolver.getType(uri) ?: "image/jpeg"
+                val fileName = run {
+                    var name = "work_${System.currentTimeMillis()}.jpg"
+                    resolver.query(uri, null, null, null, null)?.use { cursor ->
+                        val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0 && cursor.moveToFirst()) {
+                            name = cursor.getString(idx) ?: name
+                        }
+                    }
+                    name
+                }
+                val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    resolver.openInputStream(uri)?.use { it.readBytes() }
+                } ?: throw IllegalStateException("Не удалось прочитать файл")
+
+                val res = repository.uploadWorkbookPhoto(
+                    lessonScheduleItemId = lessonId,
+                    fileName = fileName,
+                    bytes = bytes,
+                    mimeType = mimeType,
+                    variant = variant
+                )
+                res.onSuccess { uploadedName ->
+                    val current = _uploadedWorkPhotos.value.toMutableMap()
+                    current[lessonId] = (current[lessonId] ?: emptyList()) + uploadedName
+                    _uploadedWorkPhotos.value = current
+                }
+            } catch (e: Exception) {
+                repository.reportWorkbookUploadError(e.localizedMessage ?: "Ошибка чтения файла")
+            }
+        }
+    }
+
+    fun updateWorkbookVariant(lessonId: Long, studentWorkId: Long?, variant: Int?) {
+        viewModelScope.launch {
+            repository.updateWorkbookVariant(lessonId, studentWorkId, variant)
+        }
+    }
+
+    fun deleteWorkbookFile(lessonId: Long, studentWorkId: Long, fileUuid: String) {
+        viewModelScope.launch {
+            repository.deleteWorkbookFile(lessonId, studentWorkId, fileUuid)
+        }
+    }
+
+    fun clearWorkbookUploadError() {
+        repository.clearWorkbookUploadError()
     }
 
     fun navigateBack(): Boolean {
@@ -1162,6 +1324,50 @@ class MeshMainViewModel(
         _rawDockTabs.value = defaults
     }
 
+    fun enterDashboardEditMode() {
+        _isDashboardEditMode.value = true
+        selectTab(MainTab.DASHBOARD)
+    }
+
+    fun exitDashboardEditMode() {
+        _isDashboardEditMode.value = false
+    }
+
+    private fun saveCustomDashboardBlocks(blocks: List<DashboardBlockType>) {
+        val sanitized = blocks.distinct()
+        sessionManager.dashboardBlocksOrder = sanitized.joinToString(",") { it.name }
+        _rawDashboardBlocks.value = sanitized
+    }
+
+    fun moveDashboardBlock(fromIndex: Int, toIndex: Int) {
+        val current = dashboardBlocks.value.toMutableList()
+        if (fromIndex !in current.indices || toIndex !in current.indices || fromIndex == toIndex) return
+        val item = current.removeAt(fromIndex)
+        current.add(toIndex, item)
+        saveCustomDashboardBlocks(current)
+    }
+
+    fun removeDashboardBlock(block: DashboardBlockType) {
+        val current = dashboardBlocks.value.filterNot { it == block }
+        saveCustomDashboardBlocks(current)
+    }
+
+    fun addDashboardBlock(block: DashboardBlockType) {
+        if (!isCollegeRegion.value && block.collegeOnly) return
+        val current = dashboardBlocks.value
+        if (block in current) return
+        saveCustomDashboardBlocks(current + block)
+    }
+
+    fun resetDashboardBlocks() {
+        sessionManager.dashboardBlocksOrder = null
+        _rawDashboardBlocks.value = null
+    }
+
+    fun toggleDashboardBlockVisibility(block: DashboardBlockType, visible: Boolean) {
+        if (visible) addDashboardBlock(block) else removeDashboardBlock(block)
+    }
+
     fun toggleDrawerTabVisibility(tab: MainTab, visible: Boolean) {
         if (tab == MainTab.AUTH) return
         if (tab == MainTab.SETTINGS && !visible) return
@@ -1320,6 +1526,7 @@ class MeshMainViewModel(
             Triple(MainTab.CLASSMATES, "Одноклассники", "Класс, ученики, дни рождения"),
             Triple(MainTab.CIRCLES, "Кружки и секции", "Кружки, секции, доп образование, занятия, id кружка, спорт, программирование"),
             Triple(MainTab.SOFT_SKILLS, "Учебные навыки", "SoftSkills, самооценка, учитель, дисциплина, деанон"),
+            Triple(MainTab.WORKBOOK, "Электронная тетрадь", "Тетрадь, проверочные, контрольные, работы, файлы, фото"),
             Triple(MainTab.ATTENDANCE, "Посещаемость", "Пропуски, вход, школа"),
             Triple(MainTab.MEALS, "Питание", "Столовая, баланс, буфет"),
             Triple(MainTab.PORTFOLIO, "Портфолио", "Достижения, грамоты, олимпиады"),
@@ -1336,7 +1543,7 @@ class MeshMainViewModel(
         }
         val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
         for ((tab, title, keywords) in tabEntries) {
-            if (tab == MainTab.SOFT_SKILLS && isGosuslugiProvider) continue
+            if ((tab == MainTab.SOFT_SKILLS || tab == MainTab.WORKBOOK) && isGosuslugiProvider) continue
             val score = fuzzyScore(q, title, keywords)
             if (score != null) {
                 scored.add(
@@ -1545,6 +1752,18 @@ class MeshMainViewModel(
         return if (parsed.size >= 2) parsed else DEFAULT_DOCK_TABS
     }
 
+    private fun parseDashboardBlocks(raw: String?): List<DashboardBlockType>? {
+        if (raw == null) return null
+        if (raw.isBlank()) return emptyList()
+        return raw.split(",")
+            .mapNotNull { name ->
+                val trimmed = name.trim()
+                if (trimmed.isEmpty()) null
+                else runCatching { DashboardBlockType.valueOf(trimmed) }.getOrNull()
+            }
+            .distinct()
+    }
+
     private fun parseDrawerVisibleTabs(raw: String): Set<MainTab> {
         val parsed = raw.split(",")
             .mapNotNull { name ->
@@ -1571,6 +1790,11 @@ class MeshMainViewModel(
             sessionManager.migratedCirclesDrawerV1 = true
             sessionManager.drawerVisibleTabs = parsed.joinToString(",") { it.name }
         }
+        if (!sessionManager.migratedWorkbookDrawerV1) {
+            parsed.add(MainTab.WORKBOOK)
+            sessionManager.migratedWorkbookDrawerV1 = true
+            sessionManager.drawerVisibleTabs = parsed.joinToString(",") { it.name }
+        }
         parsed.add(MainTab.SETTINGS)
         return parsed
     }
@@ -1588,6 +1812,7 @@ class MeshMainViewModel(
             MainTab.CLASSMATES,
             MainTab.CIRCLES,
             MainTab.SOFT_SKILLS,
+            MainTab.WORKBOOK,
             MainTab.PORTFOLIO,
             MainTab.GIFTS,
             MainTab.RATING,
@@ -1701,6 +1926,9 @@ class MeshMainViewModel(
                         requestedAcademicYearId = softSkillsState.value.selectedAcademicYearId,
                         requestedPeriodId = softSkillsState.value.selectedPeriodId
                     )
+                }
+                if (_currentTab.value == MainTab.WORKBOOK || workbookState.value.subjects.isNotEmpty()) {
+                    repository.fetchWorkbookOverview(forceRefresh = force)
                 }
             } catch (_: Exception) {
             } finally {

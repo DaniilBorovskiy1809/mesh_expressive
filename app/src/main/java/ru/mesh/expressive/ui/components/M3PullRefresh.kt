@@ -18,6 +18,7 @@ fun ExpressivePullToRefreshBox(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     val state = rememberPullToRefreshState()
@@ -37,7 +38,7 @@ fun ExpressivePullToRefreshBox(
     }
 
     Box(
-        modifier = modifier.nestedScroll(state.nestedScrollConnection)
+        modifier = if (enabled) modifier.nestedScroll(state.nestedScrollConnection) else modifier
     ) {
         content()
 
