@@ -8,14 +8,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import ru.mesh.expressive.data.model.AcademicClassRankItem
+import ru.mesh.expressive.data.model.ClassmateItem
+import ru.mesh.expressive.data.model.RatingInfo
+import ru.mesh.expressive.data.model.StudentProfile
+import ru.mesh.expressive.data.model.SubjectSummary
 import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
@@ -34,6 +44,80 @@ import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import ru.mesh.expressive.ui.viewmodel.RatingPeriodMode
 import java.util.Locale
+
+internal data class GroupedRankEntry(
+    val rankPlace: Int,
+    val averageMark: Double,
+    val studentCount: Int,
+    val containsMe: Boolean,
+    val myStatus: String,
+    val resolvedNames: List<String>,
+    val widthFraction: Float
+)
+
+internal fun groupAndStackClassRanks(
+    ranks: List<AcademicClassRankItem>,
+    profile: StudentProfile,
+    fallbackClassRank: Int = 0
+): List<GroupedRankEntry> {
+    if (ranks.isEmpty()) return emptyList()
+
+    val validMarks = ranks.map { it.averageMark }.filter { it > 0.0 }
+    val maxMark = validMarks.maxOrNull() ?: 5.0
+    val minMark = validMarks.minOrNull() ?: 2.0
+
+    fun isMeItem(item: AcademicClassRankItem): Boolean =
+        item.isCurrentUser ||
+            (profile.contingentGuid.isNotBlank() && item.personId.equals(profile.contingentGuid, ignoreCase = true)) ||
+            item.displayName.contains("(Вы)", ignoreCase = true) ||
+            item.displayName.equals("Вы", ignoreCase = true)
+
+    val hasAnyExplicitMe = ranks.any { isMeItem(it) }
+
+    // Группируем по rankPlace, сохраняя порядок мест
+    val grouped = linkedMapOf<Int, MutableList<AcademicClassRankItem>>()
+    ranks.forEach { item ->
+        val key = if (item.rankPlace > 0) item.rankPlace else Int.MAX_VALUE
+        grouped.getOrPut(key) { mutableListOf() }.add(item)
+    }
+
+    return grouped.entries.map { (placeKey, members) ->
+        val meItem = members.firstOrNull { isMeItem(it) }
+        val containsMe = meItem != null ||
+            (!hasAnyExplicitMe && fallbackClassRank > 0 && placeKey == fallbackClassRank)
+        val avg = meItem?.averageMark?.takeIf { it > 0.0 }
+            ?: members.maxOfOrNull { it.averageMark } ?: 0.0
+        val widthFraction = if (avg > 0.0 && maxMark >= minMark) {
+            (((avg - minMark) + 2.5) / ((maxMark - minMark) + 2.5)).toFloat().coerceIn(0.34f, 1f)
+        } else {
+            0.34f
+        }
+
+        GroupedRankEntry(
+            rankPlace = if (placeKey == Int.MAX_VALUE) 0 else placeKey,
+            averageMark = avg,
+            studentCount = members.size,
+            containsMe = containsMe,
+            myStatus = meItem?.rankStatus ?: members.first().rankStatus,
+            resolvedNames = emptyList(),
+            widthFraction = widthFraction
+        )
+    }.sortedWith(
+        compareBy<GroupedRankEntry> { if (it.rankPlace > 0) it.rankPlace else Int.MAX_VALUE }
+            .thenByDescending { it.averageMark }
+    )
+}
+
+private fun pluralizeStudents(count: Int): String {
+    val mod100 = count % 100
+    val mod10 = count % 10
+    return when {
+        mod100 in 11..14 -> "учеников"
+        mod10 == 1 -> "ученик"
+        mod10 in 2..4 -> "ученика"
+        else -> "учеников"
+    }
+}
 
 @Composable
 fun RatingScreen(viewModel: MeshMainViewModel) {
@@ -49,6 +133,48 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
     val subjectAcademicRanks by viewModel.subjectAcademicRanks.collectAsState()
     val isSubjectRankLoading by viewModel.isSubjectRankLoading.collectAsState()
     val ratingPeriodMode by viewModel.ratingPeriodMode.collectAsState()
+
+    LaunchedEffect(Unit) {
+        if (academicRanks.isEmpty()) {
+            viewModel.refreshData()
+        }
+    }
+
+    RatingScreenContent(
+        rating = rating,
+        academicRanks = academicRanks,
+        semesterAcademicRanks = semesterAcademicRanks,
+        classmates = classmates,
+        profile = profile,
+        isRefreshing = isRefreshing,
+        subjectSummaries = subjectSummaries,
+        selectedRatingSubjectId = selectedRatingSubjectId,
+        subjectAcademicRanks = subjectAcademicRanks,
+        isSubjectRankLoading = isSubjectRankLoading,
+        ratingPeriodMode = ratingPeriodMode,
+        onRefresh = { viewModel.refreshData() },
+        onSelectPeriodMode = { viewModel.selectRatingPeriodMode(it) },
+        onSelectSubject = { viewModel.selectRatingSubject(it) }
+    )
+}
+
+@Composable
+internal fun RatingScreenContent(
+    rating: RatingInfo,
+    academicRanks: List<AcademicClassRankItem>,
+    semesterAcademicRanks: List<AcademicClassRankItem>,
+    classmates: List<ClassmateItem>,
+    profile: StudentProfile,
+    isRefreshing: Boolean,
+    subjectSummaries: List<SubjectSummary>,
+    selectedRatingSubjectId: Long?,
+    subjectAcademicRanks: List<AcademicClassRankItem>,
+    isSubjectRankLoading: Boolean,
+    ratingPeriodMode: RatingPeriodMode,
+    onRefresh: () -> Unit,
+    onSelectPeriodMode: (RatingPeriodMode) -> Unit,
+    onSelectSubject: (Long?) -> Unit
+) {
     var showGpaInfoDialog by remember { mutableStateOf(false) }
 
     val rawRanks = remember(selectedRatingSubjectId, ratingPeriodMode, subjectAcademicRanks, semesterAcademicRanks, academicRanks) {
@@ -71,7 +197,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                     )
                 }
                 .sortedWith(
-                    compareBy<ru.mesh.expressive.data.model.AcademicClassRankItem> {
+                    compareBy<AcademicClassRankItem> {
                         if (it.rankPlace > 0) it.rankPlace else Int.MAX_VALUE
                     }.thenByDescending { it.averageMark }
                 )
@@ -80,21 +206,14 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
         }
     }
 
-    val unratedStudents = androidx.compose.runtime.remember(classmates, currentRanks) {
-        val ratedPids = currentRanks.map { it.profileId }.filter { it > 0 }.toSet()
-        val ratedGamifs = currentRanks.map { it.gamificationId }.filter { it.isNotBlank() }.toSet()
-        classmates.filter { it.profileId !in ratedPids && it.gamificationId !in ratedGamifs && !it.isCurrentUser }
-    }
-
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (academicRanks.isEmpty()) {
-            viewModel.refreshData()
-        }
+    val fallbackRank = if (selectedRatingSubjectId == null && ratingPeriodMode == RatingPeriodMode.YEAR) rating.classRank else 0
+    val groupedRanks = remember(currentRanks, profile, fallbackRank) {
+        groupAndStackClassRanks(currentRanks, profile, fallbackRank)
     }
 
     ExpressivePullToRefreshBox(
         isRefreshing = isRefreshing,
-        onRefresh = { viewModel.refreshData() },
+        onRefresh = onRefresh,
         modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
@@ -117,8 +236,10 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                     val effectiveClassRank = myRankItem?.rankPlace?.takeIf { it > 0 }
                         ?: if (selectedRatingSubjectId == null) rating.classRank else 0
                     val effectiveAvg = when (ratingPeriodMode) {
-                        RatingPeriodMode.MONTH -> myRankItem?.averageMark?.takeIf { it > 0.0 } ?: myRankItem?.averageMark30?.takeIf { it > 0.0 } ?: 0.0
-                        else -> myRankItem?.averageMark?.takeIf { it > 0.0 } ?: (rating.score / 20.0).takeIf { it > 0.0 } ?: 0.0
+                        RatingPeriodMode.MONTH -> myRankItem?.averageMark?.takeIf { it > 0.0 }
+                            ?: myRankItem?.averageMark30?.takeIf { it > 0.0 } ?: 0.0
+                        else -> myRankItem?.averageMark?.takeIf { it > 0.0 }
+                            ?: (rating.score / 20.0).takeIf { it > 0.0 } ?: 0.0
                     }
                     val effectiveRankChange = if (myRankItem != null) {
                         if (myRankItem.rankStatus.equals("up", ignoreCase = true)) 1
@@ -153,9 +274,9 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                                 Text(
-                                    text = "Всего в рейтинге класса: $totalRanked учеников",
+                                    text = "Всего в рейтинге: $totalRanked ${pluralizeStudents(totalRanked)}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
                                 )
                             }
 
@@ -212,8 +333,16 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                                     shape = PillShape,
                                     color = MaterialTheme.colorScheme.surface
                                 ) {
-                                    val statusText = if (effectiveRankChange > 0) "Динамика: ▲" else if (effectiveRankChange < 0) "Динамика: ▼" else "Динамика: —"
-                                    val statusColor = if (effectiveRankChange > 0) ScoreGreen else if (effectiveRankChange < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                    val statusText = when {
+                                        effectiveRankChange > 0 -> "Динамика: ▲"
+                                        effectiveRankChange < 0 -> "Динамика: ▼"
+                                        else -> "Динамика: —"
+                                    }
+                                    val statusColor = when {
+                                        effectiveRankChange > 0 -> ScoreGreen
+                                        effectiveRankChange < 0 -> MaterialTheme.colorScheme.error
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                     Text(
                                         text = statusText,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -233,7 +362,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                 M3ConnectedButtonGroup(
                     items = RatingPeriodMode.entries,
                     selectedItem = ratingPeriodMode,
-                    onItemSelected = { viewModel.selectRatingPeriodMode(it) },
+                    onItemSelected = onSelectPeriodMode,
                     label = { it.title },
                     scrollable = false,
                     modifier = Modifier.fillMaxWidth()
@@ -258,7 +387,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                             item {
                                 FilterChip(
                                     selected = selectedRatingSubjectId == null,
-                                    onClick = { viewModel.selectRatingSubject(null) },
+                                    onClick = { onSelectSubject(null) },
                                     label = { Text("Все предметы") },
                                     shape = PillShape
                                 )
@@ -266,7 +395,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                             items(subjectSummaries, key = { it.subjectId }) { subj ->
                                 FilterChip(
                                     selected = selectedRatingSubjectId == subj.subjectId,
-                                    onClick = { viewModel.selectRatingSubject(subj.subjectId) },
+                                    onClick = { onSelectSubject(subj.subjectId) },
                                     label = { Text(subj.subject) },
                                     shape = PillShape
                                 )
@@ -276,7 +405,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                 }
             }
 
-            // 3. Leaderboard List
+            // 3. Stacked Leaderboard List (без аватарок, группировка по местам, пропорциональные полосы МЭШ)
             if (isSubjectRankLoading) {
                 item {
                     Box(
@@ -292,7 +421,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                         )
                     }
                 }
-            } else if (currentRanks.isEmpty()) {
+            } else if (groupedRanks.isEmpty()) {
                 item {
                     if (selectedRatingSubjectId != null) {
                         Card(
@@ -344,24 +473,24 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 8.dp, bottom = 4.dp),
+                            .padding(top = 6.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         val activeSubjName = subjectSummaries.find { it.subjectId == selectedRatingSubjectId }?.subject
                         Text(
-                            text = if (activeSubjName != null) "Рейтинг: $activeSubjName" else "Места в классе (Общий)",
+                            text = if (activeSubjName != null) "Рейтинг: $activeSubjName" else "Места в классе",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Surface(
                             shape = PillShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
                             Text(
-                                text = "${currentRanks.size} учеников",
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                text = "${currentRanks.size} ${pluralizeStudents(currentRanks.size)} • ${groupedRanks.size} мест",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -370,238 +499,18 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                     }
                 }
 
-                val hasAnonymousPeersOnly = currentRanks.any { !it.isCurrentUser } &&
-                    currentRanks.filter { !it.isCurrentUser }.all {
-                        it.displayName.isBlank() ||
-                            it.displayName.startsWith("Ученик ") ||
-                            it.displayName == "Одноклассник"
-                    }
-                if (hasAnonymousPeersOnly) {
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = ExpressiveCardShape,
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Info,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = "Имена одноклассников недоступны: сервер вашего региона не передаёт данные профиля учеников.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-
-                itemsIndexed(currentRanks) { index, rankItem ->
-                    val isMe = rankItem.isCurrentUser
-                    Card(
+                // M3 Expressive Segmented List со стакнутыми местами и пропорциональными полосами
+                item {
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = ExpressiveCardShape,
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
-                        )
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = when (rankItem.rankPlace) {
-                                        1 -> StarGold
-                                        2 -> Color(0xFFC0C0C0)
-                                        3 -> Color(0xFFCD7F32)
-                                        else -> if (isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-                                    },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = "${rankItem.rankPlace}",
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (rankItem.rankPlace <= 3 || isMe) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                Column {
-                                    Text(
-                                        text = if (isMe) "${profile.lastName} ${profile.firstName} (Вы)" else rankItem.displayName.ifBlank { "Ученик ${index + 1}" },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = if (isMe) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (isMe) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                                    )
-                                    if (rankItem.gamificationId.isNotBlank()) {
-                                        Text(
-                                            text = "ID: ${rankItem.gamificationId}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (isMe) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                        )
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        val statusIcon = when (rankItem.rankStatus.lowercase()) {
-                                            "up" -> Icons.Rounded.ArrowUpward
-                                            "down" -> Icons.Rounded.ArrowDownward
-                                            else -> Icons.Rounded.Remove
-                                        }
-                                        val statusColor = when (rankItem.rankStatus.lowercase()) {
-                                            "up" -> ScoreGreen
-                                            "down" -> MaterialTheme.colorScheme.error
-                                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                        }
-                                        Icon(
-                                            imageVector = statusIcon,
-                                            contentDescription = null,
-                                            tint = statusColor,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Text(
-                                            text = when (rankItem.rankStatus.lowercase()) {
-                                                "up" -> "Поднялся"
-                                                "down" -> "Опустился"
-                                                else -> "Без изменений"
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = statusColor
-                                        )
-                                    }
-                                }
-                            }
-
-                            Surface(
-                                shape = PillShape,
-                                color = if (rankItem.averageMark >= 4.5) ScoreGreenContainer else MaterialTheme.colorScheme.surfaceVariant
-                            ) {
-                                val markFormatted = String.format(Locale.US, "%.2f", rankItem.averageMark)
-                                Text(
-                                    text = markFormatted,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (rankItem.averageMark >= 4.5) ScoreGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (unratedStudents.isNotEmpty()) {
-                    item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 16.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Пока без оценок в четверти",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        groupedRanks.forEachIndexed { index, entry ->
+                            StackedRankBarRow(
+                                entry = entry,
+                                index = index,
+                                totalCount = groupedRanks.size
                             )
-                            Surface(
-                                shape = PillShape,
-                                color = MaterialTheme.colorScheme.surfaceVariant
-                            ) {
-                                Text(
-                                    text = "${unratedStudents.size} уч.",
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    items(unratedStudents, key = { it.profileId }) { cm ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = ExpressiveCardShape,
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f))
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceVariant,
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = "—",
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.width(12.dp))
-
-                                    Column {
-                                        Text(
-                                            text = "${cm.firstName} ${cm.lastName}".trim(),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "ID: ${cm.gamificationId} • Не аттестован(а)",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    shape = PillShape,
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                                ) {
-                                    Text(
-                                        text = "—",
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
                         }
                     }
                 }
@@ -645,5 +554,282 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
             shape = ExpressiveCardShape,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
         )
+    }
+}
+
+@Composable
+private fun StackedRankBarRow(
+    entry: GroupedRankEntry,
+    index: Int,
+    totalCount: Int
+) {
+    val isMe = entry.containsMe
+    val rowShape = when {
+        isMe -> RoundedCornerShape(24.dp)
+        totalCount == 1 -> RoundedCornerShape(20.dp)
+        index == 0 -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+        index == totalCount - 1 -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+        else -> RoundedCornerShape(6.dp)
+    }
+
+    val containerBg = if (isMe) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+
+    val barFillColor = when {
+        isMe -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+        entry.rankPlace == 1 -> StarGold.copy(alpha = 0.16f)
+        entry.rankPlace in 2..3 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
+    }
+
+    val badgeBg = when (entry.rankPlace) {
+        1 -> StarGold
+        2 -> Color(0xFF9EA7B3)
+        3 -> Color(0xFFCD7F32)
+        else -> if (isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest
+    }
+    val badgeFg = when {
+        entry.rankPlace in 1..3 -> Color.White
+        isMe -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    val primaryTextColor = if (isMe) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    val secondaryTextColor = if (isMe) {
+        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = rowShape,
+        color = containerBg
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            // Пропорциональная полоса-бар рейтинга по формуле МЭШ (сдвинутая по ширине от балла)
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(entry.widthFraction)
+                    .clip(RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp))
+                    .background(barFillColor)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(if (entry.rankPlace in 1..3) CircleShape else RoundedCornerShape(10.dp))
+                            .background(badgeBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (entry.rankPlace > 0) "${entry.rankPlace}" else "—",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeFg
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        val headline = when {
+                            entry.containsMe && entry.studentCount > 1 -> {
+                                "Вы и ещё ${entry.studentCount - 1}"
+                            }
+                            entry.containsMe -> "Вы"
+                            else -> "${entry.studentCount} ${pluralizeStudents(entry.studentCount)}"
+                        }
+
+                        Text(
+                            text = headline,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = if (isMe) FontWeight.Bold else FontWeight.SemiBold,
+                            color = primaryTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        if (isMe) {
+                            val statusIcon = when (entry.myStatus.lowercase()) {
+                                "up" -> Icons.Rounded.ArrowUpward
+                                "down" -> Icons.Rounded.ArrowDownward
+                                else -> Icons.Rounded.Remove
+                            }
+                            val statusBg = when (entry.myStatus.lowercase()) {
+                                "up" -> ScoreGreenContainer
+                                "down" -> MaterialTheme.colorScheme.errorContainer
+                                else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+                            }
+                            val statusColor = when (entry.myStatus.lowercase()) {
+                                "up" -> ScoreGreen
+                                "down" -> MaterialTheme.colorScheme.onErrorContainer
+                                else -> secondaryTextColor
+                            }
+                            val statusText = when (entry.myStatus.lowercase()) {
+                                "up" -> "Поднялись"
+                                "down" -> "Опустились"
+                                else -> "Без изменений"
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Surface(
+                                shape = PillShape,
+                                color = statusBg
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = statusIcon,
+                                        contentDescription = null,
+                                        tint = statusColor,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = statusText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = statusColor
+                                    )
+                                }
+                            }
+                        } else if (entry.studentCount > 1) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Group,
+                                    contentDescription = null,
+                                    tint = secondaryTextColor,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "Разделили место",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = secondaryTextColor
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Surface(
+                    shape = PillShape,
+                    color = when {
+                        entry.averageMark >= 4.5 -> ScoreGreenContainer
+                        isMe -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
+                ) {
+                    val markFormatted = if (entry.averageMark > 0.0) {
+                        String.format(Locale.US, "%.2f", entry.averageMark)
+                    } else "—"
+                    Text(
+                        text = markFormatted,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = when {
+                            entry.averageMark >= 4.5 -> ScoreGreen
+                            isMe -> MaterialTheme.colorScheme.onPrimary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun previewSampleRanks(): List<AcademicClassRankItem> = listOf(
+    AcademicClassRankItem(rankPlace = 1, averageMark = 4.78, rankStatus = "stable", isCurrentUser = false, personId = "1", displayName = "Ученик 1"),
+    AcademicClassRankItem(rankPlace = 2, averageMark = 4.62, rankStatus = "stable", isCurrentUser = false, personId = "2", displayName = "Ученик 2"),
+    AcademicClassRankItem(rankPlace = 2, averageMark = 4.62, rankStatus = "stable", isCurrentUser = false, personId = "3", displayName = "Ученик 3"),
+    AcademicClassRankItem(rankPlace = 3, averageMark = 4.45, rankStatus = "up", isCurrentUser = true, personId = "4", displayName = "Вы"),
+    AcademicClassRankItem(rankPlace = 3, averageMark = 4.45, rankStatus = "stable", isCurrentUser = false, personId = "5", displayName = "Ученик 5"),
+    AcademicClassRankItem(rankPlace = 3, averageMark = 4.45, rankStatus = "stable", isCurrentUser = false, personId = "6", displayName = "Ученик 6"),
+    AcademicClassRankItem(rankPlace = 4, averageMark = 4.18, rankStatus = "down", isCurrentUser = false, personId = "7", displayName = "Ученик 7"),
+    AcademicClassRankItem(rankPlace = 5, averageMark = 3.84, rankStatus = "stable", isCurrentUser = false, personId = "8", displayName = "Ученик 8"),
+    AcademicClassRankItem(rankPlace = 5, averageMark = 3.84, rankStatus = "stable", isCurrentUser = false, personId = "9", displayName = "Ученик 9"),
+    AcademicClassRankItem(rankPlace = 5, averageMark = 3.84, rankStatus = "stable", isCurrentUser = false, personId = "10", displayName = "Ученик 10")
+)
+
+private fun previewSampleSubjects(): List<SubjectSummary> = listOf(
+    SubjectSummary(subjectId = 1L, subject = "Алгебра"),
+    SubjectSummary(subjectId = 2L, subject = "Физика"),
+    SubjectSummary(subjectId = 3L, subject = "История")
+)
+
+@Preview(showBackground = true, widthDp = 412, heightDp = 892)
+@Composable
+private fun RatingScreenDarkPreview() {
+    MeshExpressiveTheme(darkTheme = true, accentId = "MONOCHROME") {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            RatingScreenContent(
+                rating = RatingInfo(classRank = 3, totalInClass = 10, score = 89, rankChange = 1),
+                academicRanks = previewSampleRanks(),
+                semesterAcademicRanks = emptyList(),
+                classmates = emptyList(),
+                profile = StudentProfile(firstName = "Артём", lastName = "Соколов"),
+                isRefreshing = false,
+                subjectSummaries = previewSampleSubjects(),
+                selectedRatingSubjectId = null,
+                subjectAcademicRanks = emptyList(),
+                isSubjectRankLoading = false,
+                ratingPeriodMode = RatingPeriodMode.YEAR,
+                onRefresh = {},
+                onSelectPeriodMode = {},
+                onSelectSubject = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, heightDp = 892)
+@Composable
+private fun RatingScreenLightPreview() {
+    MeshExpressiveTheme(darkTheme = false, accentId = "MONOCHROME") {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            RatingScreenContent(
+                rating = RatingInfo(classRank = 3, totalInClass = 10, score = 89, rankChange = 1),
+                academicRanks = previewSampleRanks(),
+                semesterAcademicRanks = emptyList(),
+                classmates = emptyList(),
+                profile = StudentProfile(firstName = "Артём", lastName = "Соколов"),
+                isRefreshing = false,
+                subjectSummaries = previewSampleSubjects(),
+                selectedRatingSubjectId = null,
+                subjectAcademicRanks = emptyList(),
+                isSubjectRankLoading = false,
+                ratingPeriodMode = RatingPeriodMode.YEAR,
+                onRefresh = {},
+                onSelectPeriodMode = {},
+                onSelectSubject = {}
+            )
+        }
     }
 }
