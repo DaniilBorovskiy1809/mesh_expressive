@@ -2365,6 +2365,10 @@ class MeshMainViewModel(
     }
 
     fun openCdzResult(url: String, title: String = "Результат ЦДЗ") {
+        // Результат и решатель — оверлеи внутри окна, а ModalBottomSheet
+        // живёт в отдельном Dialog-окне и иначе перекрыл бы их.
+        closeLessonDetails()
+        closeHomeworkDetails()
         if (!CdzResultUrl.isResultUrl(url)) {
             _cdzResultState.value = CdzResultUiState(
                 visible = true,
@@ -2436,6 +2440,8 @@ class MeshMainViewModel(
         homeworkEntryId: Long? = null,
         materialUuid: String? = null
     ) {
+        closeLessonDetails()
+        closeHomeworkDetails()
         // Сохранённый результат ЦДЗ нельзя открывать в нативном решателе:
         // это обычная HTML-страница результата, а не запуск теста. Даже если
         // карточка материала не успела получить LRS-статус, route остаётся
@@ -2466,6 +2472,8 @@ class MeshMainViewModel(
         materialUuid: String? = null
     ) {
         if (url.isBlank()) return
+        closeLessonDetails()
+        closeHomeworkDetails()
         if (CdzResultUrl.isResultUrl(url)) {
             openCdzResult(url, title)
             return
@@ -2484,6 +2492,8 @@ class MeshMainViewModel(
 
     fun startGamificationWork(work: WorkItem, onError: (String) -> Unit) {
         if (_busyWorkId.value != null) return
+        closeLessonDetails()
+        closeHomeworkDetails()
         viewModelScope.launch {
             _busyWorkId.value = work.id
             val result = repository.launchGamificationWork(work)

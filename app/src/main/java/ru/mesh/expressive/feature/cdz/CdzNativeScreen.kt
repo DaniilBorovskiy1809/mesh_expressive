@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,13 +28,20 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Assignment
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -41,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,10 +62,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ru.mesh.expressive.data.repository.CdzSolveClient
+import ru.mesh.expressive.ui.components.ExpressiveIconButton
+import ru.mesh.expressive.ui.components.M3CircularWavyLoader
+import ru.mesh.expressive.ui.components.M3WavyProgressIndicator
+import ru.mesh.expressive.ui.theme.ExpressiveCardShape
+import ru.mesh.expressive.ui.theme.ExpressiveHeroShape
+import ru.mesh.expressive.ui.theme.PillShape
 
 /**
  * Нативное окно ЦДЗ (порт MESHFOSS `CdzNativeScreen`) на Compose expressive.
@@ -100,12 +116,51 @@ fun CdzNativeScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = {},
-                navigationIcon = {
-                    IconButton(onClick = ::requestClose) {
-                        Text("‹", style = MaterialTheme.typography.headlineMedium)
+                title = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "ЦДЗ",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = when (viewModel.phase) {
+                                CdzPhase.Loading -> "Подготовка"
+                                CdzPhase.Choice -> "Попытка"
+                                CdzPhase.Game ->
+                                    "Задание ${viewModel.current + 1} из ${viewModel.total}"
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
                     }
                 },
+                navigationIcon = {
+                    ExpressiveIconButton(
+                        tooltipText = "Закрыть",
+                        onClick = ::requestClose,
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
+                    }
+                },
+                actions = {
+                    if (viewModel.phase != CdzPhase.Loading) {
+                        ExpressiveIconButton(
+                            tooltipText = "История попыток",
+                            onClick = viewModel::showHistory,
+                        ) {
+                            Icon(
+                                Icons.Rounded.History,
+                                contentDescription = "История попыток",
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -157,6 +212,8 @@ fun CdzNativeScreen(
     if (confirmStart) {
         AlertDialog(
             onDismissRequest = { confirmStart = false },
+            shape = ExpressiveHeroShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text("Начать попытку") },
             text = {
                 Text(
@@ -197,6 +254,8 @@ fun CdzNativeScreen(
         }
         AlertDialog(
             onDismissRequest = { confirmFinish = false },
+            shape = ExpressiveHeroShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text("Завершить попытку?") },
             text = { Text(text) },
             confirmButton = {
@@ -214,6 +273,8 @@ fun CdzNativeScreen(
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
+            shape = ExpressiveHeroShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text("Выйти из задания?") },
             text = {
                 Text("Есть несохранённые ответы. Они останутся только в черновике на устройстве.")
@@ -236,6 +297,8 @@ fun CdzNativeScreen(
                 viewModel.dismissResult()
                 onClose()
             },
+            shape = ExpressiveHeroShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text("Попытка завершена") },
             text = {
                 Text(
@@ -268,6 +331,8 @@ fun CdzNativeScreen(
     if (viewModel.historyVisible) {
         AlertDialog(
             onDismissRequest = viewModel::dismissHistory,
+            shape = ExpressiveHeroShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text("История попыток") },
             text = {
                 Column(
@@ -277,7 +342,7 @@ fun CdzNativeScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (viewModel.historyLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        M3CircularWavyLoader(size = 24.dp)
                     }
                     val error = viewModel.historyError
                     when {
@@ -318,7 +383,7 @@ private fun CdzCard(
 ) {
     Surface(
         modifier = modifier,
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = ExpressiveCardShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 2.dp,
     ) {
@@ -337,23 +402,46 @@ private fun HistoryRow(
     val max = if (entry.maxScore >= 0) historyScore(entry.maxScore) else "—"
     Surface(
         onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
+        shape = ExpressiveCardShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = "Попытка $number · $date · $got/$max",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+            ) {
+                Text(
+                    text = number,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "$got / $max",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = date,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text("›", style = MaterialTheme.typography.titleLarge)
         }
     }
 }
@@ -374,27 +462,62 @@ private fun LoadingPanel(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        if (error == null) {
-            CircularProgressIndicator()
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "Проверяем попытки на сервере...",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            Text(
-                text = error,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = onRetry) { Text("Повторить") }
-            if (onOpenInBrowser != null) {
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onOpenInBrowser) {
-                    Text("Открыть во встроенном браузере")
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = ExpressiveHeroShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 2.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(26.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (error == null) {
+                    M3CircularWavyLoader(size = 56.dp)
+                    Text(
+                        text = "Готовим задание",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Проверяем попытки на сервере…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                } else {
+                    Text(
+                        text = "Не удалось открыть",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = error,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    Button(
+                        onClick = onRetry,
+                        shape = PillShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                    ) {
+                        Text("Повторить", fontWeight = FontWeight.SemiBold)
+                    }
+                    if (onOpenInBrowser != null) {
+                        FilledTonalButton(
+                            onClick = onOpenInBrowser,
+                            shape = PillShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
+                        ) {
+                            Text("Встроенный браузер", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
             }
         }
@@ -415,55 +538,108 @@ private fun ChoicePanel(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        CdzCard(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = ExpressiveHeroShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 2.dp,
+        ) {
             Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Assignment,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Попытка ЦДЗ",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Цифровое домашнее задание",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatPill(label = "Попыток", value = viewModel.attemptCount.toString())
+                    StatPill(
+                        label = "Статус",
+                        value = if (viewModel.lastAttemptId != null) "есть" else "нет",
+                    )
+                }
                 Text(
-                    text = "Попытка ЦДЗ",
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                Text(
-                    text = "Начато попыток: ${viewModel.attemptCount} · " +
-                        "текущая: ${viewModel.lastAttemptId ?: "—"}",
+                    text = "Продолжите начатую попытку или начните новую. " +
+                        "Черновик хранится на устройстве и не отправляется сам.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Text(
-                    text = "Выберите, что делать: продолжить начатую попытку или начать " +
-                        "новую. История — только завершённые попытки.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                viewModel.lastAttemptId?.let { last ->
+                if (viewModel.lastAttemptId != null) {
                     Button(
                         onClick = onContinue,
                         enabled = !viewModel.busy,
-                        modifier = Modifier.fillMaxWidth(),
+                        shape = PillShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
                     ) {
-                        Text("Продолжить попытку $last")
+                        Text(
+                            "Продолжить последнюю попытку",
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
                 FilledTonalButton(
                     onClick = onStart,
                     enabled = !viewModel.busy,
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = PillShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
                 ) {
                     Text(
                         if (viewModel.attemptCount > 0) {
                             "Начать новую попытку"
                         } else {
                             "Начать попытку"
-                        }
+                        },
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
-                TextButton(
+                OutlinedButton(
                     onClick = onHistory,
                     enabled = !viewModel.busy,
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = PillShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
                 ) {
+                    Icon(
+                        Icons.Rounded.History,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
                     Text("История попыток")
                 }
                 if (viewModel.busy) {
@@ -472,10 +648,10 @@ private fun ChoicePanel(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        M3CircularWavyLoader(size = 22.dp)
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            "Проверяем попытки на сервере...",
+                            "Проверяем попытки на сервере…",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -495,6 +671,28 @@ private fun ChoicePanel(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StatPill(label: String, value: String) {
+    Surface(
+        shape = PillShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall)
+            Text(
+                value,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }
@@ -543,6 +741,27 @@ private fun GamePanel(
                     }
                 }
                 FinishButton(onClick = onFinish)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                M3WavyProgressIndicator(
+                    progress = if (viewModel.total > 0) {
+                        viewModel.solvedCount.toFloat() / viewModel.total
+                    } else {
+                        0f
+                    },
+                    modifier = Modifier.weight(1f),
+                    strokeWidth = 3.dp,
+                )
+                Text(
+                    text = "${viewModel.solvedCount}/${viewModel.total}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
             if (viewModel.hasUnsaved) {
                 Text(
@@ -667,13 +886,13 @@ private fun TaskNumberChip(
         color = container,
         contentColor = content,
         border = if (current) BorderStroke(2.dp, MaterialTheme.colorScheme.onPrimary) else null,
-        modifier = Modifier.size(38.dp),
+        modifier = Modifier.size(42.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = number.toString(),
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
             )
         }
     }
@@ -696,6 +915,7 @@ private fun GameActions(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -703,7 +923,7 @@ private fun GameActions(
         ) {
             AnimatedVisibility(visible = canPrev) {
                 NavArrow(
-                    symbol = "←",
+                    icon = Icons.Rounded.ArrowBack,
                     description = "Предыдущее задание",
                     onClick = onPrev,
                 )
@@ -711,6 +931,7 @@ private fun GameActions(
             Button(
                 onClick = onSave,
                 enabled = !busy,
+                shape = PillShape,
                 modifier = Modifier
                     .weight(1f)
                     .height(56.dp),
@@ -718,11 +939,12 @@ private fun GameActions(
                 Text(
                     text = "Сохранить ответ",
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
             AnimatedVisibility(visible = canNext) {
                 NavArrow(
-                    symbol = "→",
+                    icon = Icons.Rounded.ArrowForward,
                     description = "Следующее задание",
                     onClick = onNext,
                 )
@@ -733,17 +955,22 @@ private fun GameActions(
 
 @Composable
 private fun NavArrow(
-    symbol: String,
+    icon: ImageVector,
     description: String,
     onClick: () -> Unit,
 ) {
-    IconButton(
+    Surface(
         onClick = onClick,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
-            .size(48.dp)
+            .size(52.dp)
             .semantics { contentDescription = description },
     ) {
-        Text(symbol, style = MaterialTheme.typography.headlineSmall)
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null)
+        }
     }
 }
 

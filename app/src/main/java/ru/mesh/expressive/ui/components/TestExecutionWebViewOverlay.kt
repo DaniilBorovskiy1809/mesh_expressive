@@ -43,8 +43,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -66,7 +64,7 @@ import java.util.concurrent.TimeUnit
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
+fun TestExecutionWebViewOverlay(viewModel: MeshMainViewModel) {
     val activeUrl by viewModel.activeTestExecutionUrl.collectAsState()
     val activeTitle by viewModel.activeTestExecutionTitle.collectAsState()
     val profile by viewModel.studentProfile.collectAsState()
@@ -82,16 +80,22 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
         val pendingNonceRef = remember { java.util.concurrent.atomic.AtomicReference<String?>(null) }
         var pendingCdzExport by remember { mutableStateOf<PendingCdzExportData?>(null) }
 
-        Dialog(
-            onDismissRequest = { viewModel.closeTestExecution() },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false
-            )
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
         ) {
-            androidx.activity.compose.BackHandler {
-                viewModel.closeTestExecution()
-            }
-            Scaffold(
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Прозрачный слой позади контента: касания вне WebView и
+                // топбара не должны уходить в док/экран под оверлеем.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blockOverlayInput()
+                )
+                androidx.activity.compose.BackHandler {
+                    viewModel.closeTestExecution()
+                }
+                Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = MaterialTheme.colorScheme.background.copy(alpha = 1f),
                 topBar = {
@@ -475,6 +479,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                         )
                     }
                 }
+            }
             }
         }
 

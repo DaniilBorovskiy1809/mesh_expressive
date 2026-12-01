@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +82,10 @@ fun CdzMatchAnswer(
     val rootCenters = remember(taskId) { mutableStateMapOf<String, Offset>() }
     val rootTops = remember(taskId) { mutableStateMapOf<String, Offset>() }
     var containerOrigin by remember(taskId) { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(initial) {
+        if (links != initial) links = LinkedHashMap(initial)
+    }
 
     val palette = listOf(
         MaterialTheme.colorScheme.primary,

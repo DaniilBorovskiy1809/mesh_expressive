@@ -3,6 +3,7 @@ package ru.mesh.expressive.data.repository
 import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
@@ -11,8 +12,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import ru.mesh.expressive.data.local.CdzCookieJar
@@ -132,11 +131,29 @@ class CdzSolveClient private constructor(
         if (jar.isEmpty()) {
             throw CdzSolveException("Нет cookie-сессии МЭШ. Войдите заново через QR или cookie.")
         }
-        auth = establishSession(pageUrl)
+        auth = establishSession(pageUrl) ?: auth
         if (auth == null) {
             throw CdzSolveException("Не удалось обновить сессию uchebnik.mos.ru.")
         }
+        persistCookies()
         true
+    }
+
+    /**
+     * Принудительный refresh перед отправкой ответа/завершением.
+     *
+     * AccessTokenEom живёт 15 минут. MESHFOSS 2.7.3 обновлял сессию перед
+     * каждым сохранением; без этого сервер на устаревшем токене отвечает
+     * 500, а не 401, и автоматический retry не срабатывает.
+     */
+    suspend fun refreshSession(): Boolean = withContext(Dispatchers.IO) {
+        if (jar.isEmpty()) {
+            jar.putAll(CookieJarStore.collect(appContext, sessionManager))
+        }
+        if (jar.isEmpty()) return@withContext false
+        auth = establishSession(pageUrl) ?: auth
+        persistCookies()
+        auth != null
     }
 
     private fun persistCookies() {
@@ -146,38 +163,50 @@ class CdzSolveClient private constructor(
     }
 
     private suspend fun establishSession(referer: String): SessionAuth? {
-        var token: String? = null
+        // Как в MESHFOSS 2.7.3: сначала пробуем уже имеющийся aupd_token/токен
+        // сессии. refresh ниже заменит его на accessTokenEom, если сервер
+        // ответит; иначе останется рабочий запасной вариант.
+        var token: String? = jar["aupd_token"]?.takeIf { it.isNotBlank() }
+            ?: sessionManager.authToken
+                ?.removePrefix("Bearer ")
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
         var profileIdOverride: String? = null
 
+        // QR/cookie-вход уже содержит Session-*: дешёвый refresh.
+        // Если же Session-* нет (например, school-куки после JSON-входа),
+        // поднимаем библиотечную SSO-сессию, как MESHFOSS 2.7.3.
+        var sessionRefreshed = false
         if (CdzCookieJar.hasSessionCookies(jar)) {
             val refreshed = refreshOnce(referer)
-            token = refreshed?.token
-            profileIdOverride = refreshed?.profileId
-        }
-
-        if (token.isNullOrBlank()) {
-            val boot = CdzSessionBootstrap.bootstrap(cookies = jar, client = httpClient)
-            if (boot != null) {
-                jar.putAll(boot.cookies)
-                token = boot.token
-                val refreshed = refreshOnce(referer)
-                val refreshedToken = refreshed?.token
-                if (!refreshedToken.isNullOrBlank()) token = refreshedToken
-                val refreshedProfile = refreshed?.profileId
-                if (!refreshedProfile.isNullOrBlank()) profileIdOverride = refreshedProfile
+            if (refreshed != null) {
+                if (!refreshed.token.isNullOrBlank()) token = refreshed.token
+                if (!refreshed.profileId.isNullOrBlank()) profileIdOverride = refreshed.profileId
+                // MESHFOSS 2.7.3 считает refresh удачным только если после него
+                // есть рабочий accessToken. Иначе поднимаем SSO-сессию.
+                sessionRefreshed = !token.isNullOrBlank()
             }
         }
 
-        if (token.isNullOrBlank()) {
-            val refreshed = refreshOnce(referer)
-            token = refreshed?.token
-            profileIdOverride = refreshed?.profileId
+        if (!sessionRefreshed) {
+            val boot = CdzSessionBootstrap.bootstrap(cookies = jar, client = httpClient)
+            if (boot != null) {
+                jar.putAll(boot.cookies)
+                if (!boot.token.isNullOrBlank()) token = boot.token
+                val refreshed = refreshOnce(referer)
+                if (refreshed != null) {
+                    if (!refreshed.token.isNullOrBlank()) token = refreshed.token
+                    if (!refreshed.profileId.isNullOrBlank()) profileIdOverride = refreshed.profileId
+                }
+            }
         }
 
         persistCookies()
         val accessToken = token?.takeIf { it.isNotBlank() } ?: return null
         val claims = claimsOf(accessToken)
-        val userId = claims.string("usr").ifBlank { claims.string("sub") }
+        val userId = claims.string("usr")
+            .ifBlank { claims.string("sub") }
+            .ifBlank { jar["obr_id"].orEmpty() }
         val profiles = profilesOf(claims)
         val preferredId = profileIdOverride?.takeIf { it.isNotBlank() }
         val profile = if (preferredId != null) {
@@ -185,12 +214,19 @@ class CdzSolveClient private constructor(
         } else {
             profiles.firstOrNull()
         }
-        val profileId = preferredId ?: profile?.string("id").orEmpty()
-        val profileJson = profile?.toString()
-            ?: JsonObject().apply {
+        val claimProfileId = preferredId ?: profile?.string("id").orEmpty()
+        val profileId = claimProfileId.ifBlank {
+            sessionManager.studentId.takeIf { it > 0L }?.toString()
+                ?: sessionManager.profileId
+        }
+        val profileJson = if (profile != null && profile.string("id").isNotBlank()) {
+            profile.toString()
+        } else {
+            JsonObject().apply {
                 addProperty("id", profileId)
                 addProperty("type", "student")
             }.toString()
+        }
         return SessionAuth(
             token = accessToken,
             userId = userId,
@@ -224,12 +260,17 @@ class CdzSolveClient private constructor(
         return RefreshResult(token, payload?.profileId)
     }
 
-    private fun headers(referer: String): Map<String, String> {
+    private fun headers(
+        referer: String,
+        contentType: String? = "application/json",
+    ): Map<String, String> {
         val current = auth ?: throw CdzSolveException("Сессия не установлена.")
         return buildMap {
             put("User-Agent", UA)
             put("Accept", "application/json;charset=UTF-8")
-            put("Content-Type", "application/json")
+            // GET и JSON-POST идут с application/json, как в MESHFOSS 2.7.3.
+            // Для multipart тип с boundary выставляет сам RequestBody.
+            if (contentType != null) put("Content-Type", contentType)
             put("User-Id", current.userId)
             put("Profile-Id", current.profileId)
             put("Profile", current.profileJson)
@@ -265,37 +306,53 @@ class CdzSolveClient private constructor(
         return response
     }
 
-    suspend fun challengeInfo(challenge: String): JSONObject =
+    suspend fun challengeInfo(challenge: String): JsonObject =
         withContext(Dispatchers.IO) {
             val response = withSessionRetry {
                 api.challengeInfo(challenge, headers(pageUrl))
             }
-            if (!response.isSuccessful) {
-                response.errorBody()?.close()
-                throw CdzSolveException("Не удалось получить информацию о задании (HTTP ${response.code()}).")
+            // MESHFOSS 2.7.3 не считает ошибку info фатальной: сервер иногда
+            // отвечает 500 на метаданные, но сама попытка стартует нормально.
+            // Поэтому отдаём то, что пришло, а решение об ошибке принимает
+            // start-attempt с понятным сообщением.
+            val text = if (response.isSuccessful) {
+                response.body()?.string().orEmpty()
+            } else {
+                response.errorBody()?.string().orEmpty()
             }
-            JSONObject(response.body()?.string().orEmpty())
+            runCatching { JsonParser.parseString(text).asJsonObject }
+                .getOrDefault(JsonObject())
         }
 
-    suspend fun startAttempt(challenge: String): JSONObject =
+    suspend fun startAttempt(challenge: String): JsonObject =
         withContext(Dispatchers.IO) {
-            val personId = sessionManager.personId
-            val actor = JSONObject()
-                .put("objectType", "Agent")
-                .put("account", JSONObject().put("name", "77:$personId"))
-                .toString()
-            val body = JSONObject()
-                .put("actorParam", actor)
-                .put("registrationParam", param("registration"))
-                .put("activityIdParam", param("activityId").ifBlank { "$BASE/exam/challenge/$challenge" })
-                .put("resultOverviewUrl", "$BASE/exam/challenge/$challenge/attempt/{attemptId}")
-                .put(
+            val personId = sessionManager.personId.takeIf { it > 0L }
+                ?: sessionManager.studentId.takeIf { it > 0L }
+                ?: sessionManager.profileId.toLongOrNull()?.takeIf { it > 0L }
+                ?: jar["obr_id"]?.toLongOrNull()
+                ?: 0L
+            val actor = JsonObject().apply {
+                addProperty("objectType", "Agent")
+                add("account", JsonObject().apply { addProperty("name", "77:$personId") })
+            }
+            val body = JsonObject().apply {
+                addProperty("actorParam", actor.toString())
+                addProperty("registrationParam", param("registration"))
+                addProperty(
+                    "activityIdParam",
+                    param("activityId").ifBlank { "$BASE/exam/challenge/$challenge" }
+                )
+                addProperty(
+                    "resultOverviewUrl",
+                    "$BASE/exam/challenge/$challenge/attempt/{attemptId}"
+                )
+                addProperty(
                     "resultManagementUrl",
                     "$BASE/exam/challenge/$challenge/context/{assignmentContextId}/attempt/{attemptId}"
                 )
-                .put("context", param("context"))
-                .put("contextCorrupted", false)
-                .toString()
+                addProperty("context", param("context"))
+                addProperty("contextCorrupted", false)
+            }.toString()
             val response = withSessionRetry {
                 api.startAttempt(
                     challenge = challenge,
@@ -307,27 +364,28 @@ class CdzSolveClient private constructor(
                 response.errorBody()?.close()
                 throw CdzSolveException("Не удалось начать попытку (HTTP ${response.code()}).")
             }
-            JSONObject(response.body()?.string().orEmpty())
+            JsonParser.parseString(response.body()?.string().orEmpty()).asJsonObject
         }
 
     /** Один ответ уходит на сервер только явным действием «Сохранить». */
-    suspend fun sendAnswer(taskId: Long, attemptId: Long, answer: JSONObject) =
+    suspend fun sendAnswer(taskId: Long, attemptId: Long, answer: JsonObject) =
         withContext(Dispatchers.IO) {
-            val payload = JSONObject()
-                .put("challenge_task_id", taskId)
-                .put("challenge_attempt_id", attemptId)
-                .put("answer", answer)
-                .toString()
-            val body = MultipartBody.Builder()
-                .setType("multipart/form-data".toMediaType())
-                .addFormDataPart(
-                    "request",
-                    "blob",
-                    payload.toRequestBody("application/json".toMediaType())
-                )
-                .build()
+            refreshSession()
+            val payload = JsonObject().apply {
+                addProperty("challenge_task_id", taskId)
+                addProperty("challenge_attempt_id", attemptId)
+                add("answer", answer)
+            }.toString()
+            val part = MultipartBody.Part.createFormData(
+                "request",
+                "blob",
+                payload.toRequestBody("application/json".toMediaType())
+            )
             val response = withSessionRetry {
-                api.sendAnswer(headers = headers(pageUrl), body = body)
+                api.sendAnswer(
+                    headers = headers(pageUrl, contentType = null),
+                    request = part
+                )
             }
             if (!response.isSuccessful) {
                 response.errorBody()?.close()
@@ -337,9 +395,10 @@ class CdzSolveClient private constructor(
         }
 
     suspend fun completeAttempt(challenge: String) = withContext(Dispatchers.IO) {
-        val body = JSONObject()
-            .put("challenge_id", challenge.toIntOrNull() ?: 0)
-            .toString()
+        refreshSession()
+        val body = JsonObject().apply {
+            addProperty("challenge_id", challenge.toIntOrNull() ?: 0)
+        }.toString()
         val response = withSessionRetry {
             api.completeAttempt(
                 challenge = challenge,
@@ -354,7 +413,7 @@ class CdzSolveClient private constructor(
         response.body()?.close()
     }
 
-    suspend fun attemptResult(challenge: String, attemptId: Long): JSONObject =
+    suspend fun attemptResult(challenge: String, attemptId: Long): JsonObject =
         withContext(Dispatchers.IO) {
             val response = withSessionRetry {
                 api.resultRaw(challenge, attemptId, headers(pageUrl))
@@ -363,11 +422,11 @@ class CdzSolveClient private constructor(
                 response.errorBody()?.close()
                 throw CdzSolveException("Не удалось получить результат (HTTP ${response.code()}).")
             }
-            JSONObject(response.body()?.string().orEmpty())
+            JsonParser.parseString(response.body()?.string().orEmpty()).asJsonObject
         }
 
     /** История попыток: assignments/my -> context/{id}/result. */
-    suspend fun attemptHistory(challenge: String): JSONObject =
+    suspend fun attemptHistory(challenge: String): JsonObject =
         withContext(Dispatchers.IO) {
             val mine = withSessionRetry {
                 api.assignmentsMy(challenge, headers(pageUrl))
@@ -376,30 +435,37 @@ class CdzSolveClient private constructor(
                 mine.errorBody()?.close()
                 throw CdzSolveException("Не удалось получить историю (HTTP ${mine.code()}).")
             }
-            val mineJson = JSONObject(mine.body()?.string().orEmpty())
-            val contextId = mineJson.optJSONObject("assignment")
-                ?.optLong("assignment_context_id") ?: 0L
-            val attempts = JSONArray()
+            val mineJson = JsonParser.parseString(mine.body()?.string().orEmpty()).asJsonObject
+            val contextId = mineJson.get("assignment")
+                ?.takeIf { it.isJsonObject }
+                ?.asJsonObject
+                ?.get("assignment_context_id")
+                ?.takeIf { it.isJsonPrimitive }
+                ?.asLong ?: 0L
+            val attempts = JsonArray()
             if (contextId > 0L) {
                 val history = withSessionRetry {
                     api.assignmentContextResult(contextId, headers(pageUrl))
                 }
                 if (history.isSuccessful) {
-                    val historyJson = JSONObject(history.body()?.string().orEmpty())
-                    val results = historyJson.optJSONArray("user_results")
-                    if (results != null) {
-                        for (i in 0 until results.length()) {
-                            val list = results.optJSONObject(i)?.optJSONArray("attempts") ?: continue
-                            for (j in 0 until list.length()) {
-                                list.optJSONObject(j)?.let { attempts.put(it) }
-                            }
+                    val historyJson =
+                        JsonParser.parseString(history.body()?.string().orEmpty()).asJsonObject
+                    historyJson.get("user_results")
+                        ?.takeIf { it.isJsonArray }
+                        ?.asJsonArray
+                        ?.forEach { group ->
+                            val obj = group.takeIf { it.isJsonObject }?.asJsonObject
+                                ?: return@forEach
+                            val list = obj.get("attempts")
+                                ?.takeIf { it.isJsonArray }
+                                ?.asJsonArray ?: return@forEach
+                            list.forEach { attempts.add(it) }
                         }
-                    }
                 } else {
                     history.errorBody()?.close()
                 }
             }
-            mineJson.put("attempts", attempts)
+            mineJson.add("attempts", attempts)
         }
 
     private fun parseRefreshPayload(raw: String): CdzRefreshPayload? {

@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -130,7 +131,9 @@ class CdzSolveViewModel(
 
     private suspend fun loadAttempts() {
         val api = client ?: return
-        val info = api.challengeInfo(challenge)
+        // Сетевой слой — Gson; модель ЦДЗ исторически на org.json, поэтому
+        // на границе явно переводим ответ в JSONObject.
+        val info = JSONObject(api.challengeInfo(challenge).toString())
         attemptCount = maxOf(info.optInt("number_of_attempt", 0), readLocalAttempts().size)
         lastAttemptId = info.optString("last_attempt_id")
             .takeIf { it.isNotBlank() && it != "null" }
@@ -145,7 +148,7 @@ class CdzSolveViewModel(
         viewModelScope.launch {
             busy = true
             try {
-                val attempt = api.startAttempt(challenge)
+                val attempt = JSONObject(api.startAttempt(challenge).toString())
                 attemptId = attempt.optLong("challenge_attempt_id")
                 attemptStartedAt = attempt.optString("challenge_attempt_started_at")
                 val parsed = parseTasks(attempt)
@@ -196,7 +199,11 @@ class CdzSolveViewModel(
         viewModelScope.launch {
             busy = true
             try {
-                api.sendAnswer(task.id, attemptId, answer)
+                api.sendAnswer(
+                    task.id,
+                    attemptId,
+                    JsonParser.parseString(answer.toString()).asJsonObject
+                )
                 saved = saved + task.id
                 persistDraft()
                 message = "Ответ сохранён на сервере"
@@ -219,7 +226,7 @@ class CdzSolveViewModel(
         historyAttempts = historyEntriesFor(readLocalAttempts())
         viewModelScope.launch {
             try {
-                val history = api.attemptHistory(challenge)
+                val history = JSONObject(api.attemptHistory(challenge).toString())
                 val apiAttempts = history.optJSONArray("attempts")
                 val remote = mutableListOf<JSONObject>()
                 if (apiAttempts != null) {
@@ -270,7 +277,7 @@ class CdzSolveViewModel(
                 attemptCount = maxOf(attemptCount, readLocalAttempts().size)
                 lastAttemptId = null
                 val raw = try {
-                    api.attemptResult(challenge, attemptId)
+                    JSONObject(api.attemptResult(challenge, attemptId).toString())
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -315,7 +322,7 @@ class CdzSolveViewModel(
         }
         lastAttemptId?.toLongOrNull()?.takeIf { it > 0L }?.let(ids::add)
         val history = try {
-            api.attemptHistory(challenge)
+            JSONObject(api.attemptHistory(challenge).toString())
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

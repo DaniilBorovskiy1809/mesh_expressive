@@ -1347,9 +1347,9 @@ fun MeshMainApp(
         ru.mesh.expressive.ui.components.LessonDetailBottomSheet(viewModel = viewModel)
         ru.mesh.expressive.ui.components.MarkDetailBottomSheet(viewModel = viewModel)
         ru.mesh.expressive.ui.components.HomeworkDetailBottomSheet(viewModel = viewModel)
-        ru.mesh.expressive.ui.components.TestExecutionWebViewDialog(viewModel = viewModel)
-        ru.mesh.expressive.ui.components.CdzSolveDialog(viewModel = viewModel)
-        ru.mesh.expressive.ui.components.CdzResultDialog(viewModel = viewModel)
+        ru.mesh.expressive.ui.components.TestExecutionWebViewOverlay(viewModel = viewModel)
+        ru.mesh.expressive.ui.components.CdzSolveOverlay(viewModel = viewModel)
+        ru.mesh.expressive.ui.components.CdzResultOverlay(viewModel = viewModel)
 
         if (showOnboardingGuide && currentTab != MainTab.AUTH) {
             ru.mesh.expressive.ui.components.OnboardingGuideOverlay(

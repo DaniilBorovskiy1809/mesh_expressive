@@ -36,8 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import ru.mesh.expressive.data.repository.CdzResultTaskView
 import ru.mesh.expressive.ui.viewmodel.CdzResultUiState
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
@@ -45,67 +43,67 @@ import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 /**
  * Полноэкранный read-only просмотр сохранённого результата ЦДЗ.
  * Никаких кнопок запуска/отправки/завершения попытки здесь нет.
+ *
+ * Как и решатель, это оверлей внутри основного окна, а не отдельный Dialog:
+ * иначе над системными панелями просвечивал бы интерфейс приложения.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CdzResultDialog(viewModel: MeshMainViewModel) {
+fun CdzResultOverlay(viewModel: MeshMainViewModel) {
     val state by viewModel.cdzResultState.collectAsState()
     if (!state.visible) return
 
-    Dialog(
-        onDismissRequest = { viewModel.closeCdzResult() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    BackHandler { viewModel.closeCdzResult() }
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .blockOverlayInput(),
+        color = MaterialTheme.colorScheme.background
     ) {
-        BackHandler { viewModel.closeCdzResult() }
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
-            Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
-                topBar = {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                text = state.title.ifBlank { "Результат ЦДЗ" },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontWeight = FontWeight.Bold
-                            )
-                        },
-                        navigationIcon = {
-                            ExpressiveIconButton(
-                                tooltipText = "Закрыть",
-                                onClick = { viewModel.closeCdzResult() }
-                            ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
-                            }
-                        },
-                        actions = {
-                            if (!state.loading && state.error != null && state.url != null) {
-                                ExpressiveIconButton(
-                                    tooltipText = "Повторить",
-                                    onClick = { viewModel.retryCdzResult() }
-                                ) {
-                                    Icon(Icons.Rounded.Refresh, contentDescription = "Повторить")
-                                }
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = state.title.ifBlank { "Результат ЦДЗ" },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.Bold
                         )
+                    },
+                    navigationIcon = {
+                        ExpressiveIconButton(
+                            tooltipText = "Закрыть",
+                            onClick = { viewModel.closeCdzResult() }
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
+                        }
+                    },
+                    actions = {
+                        if (!state.loading && state.error != null && state.url != null) {
+                            ExpressiveIconButton(
+                                tooltipText = "Повторить",
+                                onClick = { viewModel.retryCdzResult() }
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Повторить")
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
                     )
-                }
-            ) { padding ->
-                CdzResultBody(
-                    state = state,
-                    onRetry = { viewModel.retryCdzResult() },
-                    onClose = { viewModel.closeCdzResult() },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
                 )
             }
+        ) { padding ->
+            CdzResultBody(
+                state = state,
+                onRetry = { viewModel.retryCdzResult() },
+                onClose = { viewModel.closeCdzResult() },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            )
         }
     }
 }
