@@ -141,6 +141,19 @@ class MeshMainViewModel(
     private val _moskvenokState = MutableStateFlow(MoskvenokUiState())
     val moskvenokState: StateFlow<MoskvenokUiState> = _moskvenokState.asStateFlow()
 
+    /**
+     * Вход по QR/cookie (полный SSO-jar) или веб-вход (только Bearer).
+     * QR-карта «Москвёнка» доступна только в первом случае.
+     */
+    private val _cookieSessionLogin = MutableStateFlow(sessionManager.resolveCookieSessionLogin())
+    val cookieSessionLogin: StateFlow<Boolean> = _cookieSessionLogin.asStateFlow()
+
+    private fun setCookieSessionLogin(value: Boolean) {
+        sessionManager.cookieSessionLogin = value
+        _cookieSessionLogin.value = value
+        if (!value) _moskvenokState.value = MoskvenokUiState()
+    }
+
     private val cdzResultRepository: CdzResultRepository? by lazy {
         MeshApplication.appContext?.let { CdzResultRepository(it, sessionManager) }
     }
@@ -656,6 +669,7 @@ class MeshMainViewModel(
             res.onSuccess { token ->
                 val safeToken = token?.takeIf { it.isNotBlank() }
                 if (safeToken != null) {
+                    setCookieSessionLogin(false)
                     saveAuthToken(safeToken)
                     onSuccess()
                 } else {
@@ -676,6 +690,7 @@ class MeshMainViewModel(
     /** Called by the QR panel after a successful scan. */
     fun completeQrLogin(token: String, jar: Map<String, String>) {
         sessionManager.authCookies = CookieRefresh.jarToJson(jar)
+        setCookieSessionLogin(true)
         saveAuthToken(token)
     }
 
@@ -708,6 +723,7 @@ class MeshMainViewModel(
                 onResult(false, message)
             } else {
                 sessionManager.authCookies = result.first
+                setCookieSessionLogin(true)
                 saveAuthToken(result.second)
                 onResult(true, null)
             }
@@ -983,6 +999,10 @@ class MeshMainViewModel(
     }
 
     fun loadMoskvenok(forceRefresh: Boolean = false, qrOnly: Boolean = false) {
+        if (!_cookieSessionLogin.value) {
+            _moskvenokState.value = MoskvenokUiState()
+            return
+        }
         val repository = moskvenokRepository
         if (repository == null) {
             _moskvenokState.value = _moskvenokState.value.copy(
@@ -1018,6 +1038,7 @@ class MeshMainViewModel(
     }
 
     fun enableMoskvenok() {
+        if (!_cookieSessionLogin.value) return
         val repository = moskvenokRepository
         if (repository == null) {
             _moskvenokState.value = _moskvenokState.value.copy(
@@ -1501,6 +1522,7 @@ class MeshMainViewModel(
         val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
         for ((tab, title, keywords) in tabEntries) {
             if (tab == MainTab.SOFT_SKILLS && isGosuslugiProvider) continue
+            if (tab == MainTab.MOSKVENOK && !_cookieSessionLogin.value) continue
             val score = fuzzyScore(q, title, keywords)
             if (score != null) {
                 scored.add(
@@ -1900,6 +1922,7 @@ class MeshMainViewModel(
             } catch (_: Exception) {}
             repository.logout()
             sessionManager.clear()
+            setCookieSessionLogin(false)
             _currentTab.value = MainTab.AUTH
         }
     }
@@ -1910,6 +1933,7 @@ class MeshMainViewModel(
             android.webkit.CookieManager.getInstance().flush()
         } catch (_: Exception) {}
         repository.logout()
+        setCookieSessionLogin(false)
         _currentTab.value = MainTab.AUTH
     }
 

@@ -44,20 +44,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import ru.mesh.expressive.ui.viewmodel.MainTab
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import java.util.Locale
 
 @Composable
 fun MoskvenokScreen(viewModel: MeshMainViewModel) {
     val state by viewModel.moskvenokState.collectAsState()
+    val canUseCard by viewModel.cookieSessionLogin.collectAsState()
     val snapshot = state.snapshot
     val error = state.error
     val payload = snapshot.barcodePayload
     val qr = remember(payload) { payload?.let { encodeQrBitmap(it) } }
     var remainingMs by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(Unit) {
-        viewModel.loadMoskvenok()
+    LaunchedEffect(canUseCard) {
+        if (canUseCard) viewModel.loadMoskvenok()
     }
 
     LaunchedEffect(payload, snapshot.validTimeMs) {
@@ -89,6 +91,12 @@ fun MoskvenokScreen(viewModel: MeshMainViewModel) {
         }
 
         when {
+            !canUseCard -> item {
+                MoskvenokCookieOnlyCard(
+                    onOpenAuth = { viewModel.selectTab(MainTab.AUTH) }
+                )
+            }
+
             state.isLoading && !snapshot.enabled && !snapshot.processing -> item {
                 MoskvenokLoadingCard()
             }
@@ -174,6 +182,54 @@ private fun MoskvenokHeaderCard() {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoskvenokCookieOnlyCard(onOpenAuth: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Badge,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(30.dp)
+                )
+                Text(
+                    text = "QR-карта недоступна",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Text(
+                text = "QR-код и карта «Москвёнок» работают только при входе по QR-ссылке " +
+                    "или cookie. Веб-вход не создаёт сессию id.mos.ru, поэтому QR здесь " +
+                    "не показываем.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FilledTonalButton(
+                onClick = onOpenAuth,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Войти по QR или cookie")
             }
         }
     }

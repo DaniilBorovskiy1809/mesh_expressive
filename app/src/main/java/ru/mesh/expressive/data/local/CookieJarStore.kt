@@ -57,6 +57,18 @@ object CookieJarStore {
     }
 
     /**
+     * Похож ли jar на полноценный QR/cookie-вход.
+     *
+     * QR/cookie-вход приносит SSO-cookie `login.mos.ru` (`Ltpatoken2`/
+     * `session-cookie`), а веб-вход оставляет только Bearer. По ним один раз
+     * различаем старые сессии при обновлении приложения.
+     */
+    internal fun hasQrCookieSession(jar: Map<String, String>): Boolean = jar.keys.any { key ->
+        key.equals("Ltpatoken2", ignoreCase = true) ||
+            key.equals("session-cookie", ignoreCase = true)
+    }
+
+    /**
      * Cookie, которые видимый WebView ставит по Bearer-токену веб-входа.
      *
      * `aupd_token` берётся из актуального `authToken` (WebView делает так же),

@@ -143,6 +143,32 @@ class SessionManager(context: Context) {
         set(value) { authToken = value }
 
     /**
+     * Текущая сессия получена через QR/cookie-вход (полный SSO-jar), а не
+     * через веб-вход (только Bearer). От этого зависит QR-карта «Москвёнка»:
+     * id.mos.ru не принимает один `aupd_token`.
+     */
+    var cookieSessionLogin: Boolean
+        get() = prefs.getBoolean("cookie_session_login", false)
+        set(value) = prefs.edit().putBoolean("cookie_session_login", value).apply()
+
+    private var migratedCookieSessionLoginV1: Boolean
+        get() = prefs.getBoolean("migrated_cookie_session_login_v1", false)
+        set(value) = prefs.edit().putBoolean("migrated_cookie_session_login_v1", value).apply()
+
+    /**
+     * Один раз восстанавливает [cookieSessionLogin] у пользователей, которые
+     * обновились со старой версии: QR/cookie-jar содержит SSO-cookie
+     * `login.mos.ru`, веб-вход — нет. Дальше флаг ставят сами входы.
+     */
+    fun resolveCookieSessionLogin(): Boolean {
+        if (migratedCookieSessionLoginV1) return cookieSessionLogin
+        val jar = CookieRefresh.parseJar(authCookies)
+        cookieSessionLogin = CookieJarStore.hasQrCookieSession(jar)
+        migratedCookieSessionLoginV1 = true
+        return cookieSessionLogin
+    }
+
+    /**
      * id.mos.ru session id, полученный обменом cookie МЭШ.
      * Хранится отдельно от auth token: это сессия другого домена.
      */
@@ -783,6 +809,7 @@ class SessionManager(context: Context) {
         prefs.edit()
             .remove("auth_token")
             .remove("auth_cookies")
+            .remove("cookie_session_login")
             .remove("profile_id")
             .remove("person_id")
             .remove("student_id")

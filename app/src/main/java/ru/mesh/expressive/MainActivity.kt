@@ -229,6 +229,7 @@ fun MeshMainApp(
     val eventsFeedPlacement by viewModel.eventsFeedPlacement.collectAsState()
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
+    val cookieSessionLogin by viewModel.cookieSessionLogin.collectAsState()
     var isSearchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -386,9 +387,11 @@ fun MeshMainApp(
     val filteredCollegeServices = remember(collegeServices, drawerVisibleTabs, isCollegeRegion) {
         if (isCollegeRegion) collegeServices.filter { it.tab in drawerVisibleTabs } else emptyList()
     }
-    val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs, isGosuslugiProvider, eventsFeedPlacement) {
+    val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs, isGosuslugiProvider, eventsFeedPlacement, cookieSessionLogin) {
         schoolServices.filter { entry ->
-            if (entry.tab == MainTab.EVENTS_FEED) {
+            if (entry.tab == MainTab.MOSKVENOK && !cookieSessionLogin) {
+                false
+            } else if (entry.tab == MainTab.EVENTS_FEED) {
                 eventsFeedPlacement == "DRAWER" && !isGosuslugiProvider
             } else {
                 entry.tab in drawerVisibleTabs && !((entry.tab == MainTab.SOFT_SKILLS || entry.tab == MainTab.CIRCLES) && isGosuslugiProvider)
