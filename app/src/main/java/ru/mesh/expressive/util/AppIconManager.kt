@@ -32,6 +32,13 @@ enum class AppIconOption(
         subtitle = "Синяя",
         aliasClassName = "ru.mesh.expressive.MainActivityAliasCollege",
         iconRes = R.mipmap.ic_launcher_college
+    ),
+    AUTIST1337(
+        id = "AUTIST1337",
+        title = "autist1337",
+        subtitle = "Особая",
+        aliasClassName = "ru.mesh.expressive.MainActivityAliasAutist1337",
+        iconRes = R.mipmap.ic_launcher_autist1337
     )
 }
 
