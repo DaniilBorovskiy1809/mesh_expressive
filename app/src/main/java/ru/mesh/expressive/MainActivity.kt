@@ -259,6 +259,7 @@ fun MeshMainApp(
     val eventsFeedPlacement by viewModel.eventsFeedPlacement.collectAsState()
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
+    val cookieSessionLogin by viewModel.cookieSessionLogin.collectAsState()
     val dashboardBlocks by viewModel.dashboardBlocks.collectAsState()
     val isDashboardLayoutModified by viewModel.isDashboardLayoutModified.collectAsState()
     val haptic = LocalHapticFeedback.current
@@ -388,6 +389,7 @@ fun MeshMainApp(
     val schoolServices = remember {
         listOf(
             DrawerEntry(MainTab.MEALS, "Питание «Москвёнок»", Icons.Rounded.Restaurant),
+            DrawerEntry(MainTab.MOSKVENOK, "Карта «Москвёнок»", Icons.Rounded.Badge),
             DrawerEntry(MainTab.ATTENDANCE, "Посещаемость и ЕМИАС", Icons.Rounded.CheckCircle),
             DrawerEntry(MainTab.CLASSMATES, "Мой класс", Icons.Rounded.Groups),
             DrawerEntry(MainTab.CIRCLES, "Кружки и секции", Icons.Rounded.Explore),
@@ -424,9 +426,11 @@ fun MeshMainApp(
     val filteredCollegeServices = remember(collegeServices, drawerVisibleTabs, isCollegeRegion) {
         if (isCollegeRegion) collegeServices.filter { it.tab in drawerVisibleTabs } else emptyList()
     }
-    val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs, isGosuslugiProvider, eventsFeedPlacement) {
+    val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs, isGosuslugiProvider, eventsFeedPlacement, cookieSessionLogin) {
         schoolServices.filter { entry ->
-            if (entry.tab == MainTab.EVENTS_FEED) {
+            if (entry.tab == MainTab.MOSKVENOK && !cookieSessionLogin) {
+                false
+            } else if (entry.tab == MainTab.EVENTS_FEED) {
                 eventsFeedPlacement == "DRAWER" && !isGosuslugiProvider
             } else {
                 entry.tab in drawerVisibleTabs && !((entry.tab == MainTab.SOFT_SKILLS || entry.tab == MainTab.CIRCLES || entry.tab == MainTab.WORKBOOK) && isGosuslugiProvider)
@@ -940,6 +944,7 @@ fun MeshMainApp(
                                         MainTab.RATING -> "Рейтинг"
                                         MainTab.ATTENDANCE -> "Посещаемость"
                                         MainTab.MEALS -> "Москвёнок"
+                                        MainTab.MOSKVENOK -> "Карта «Москвёнок»"
                                         MainTab.EVENTS_FEED -> "Лента событий"
                                         MainTab.GRADEBOOK -> "Зачетная книжка"
                                         MainTab.STUDENT_CARD -> "Студенческий билет"
@@ -1132,6 +1137,7 @@ fun MeshMainApp(
                             MainTab.RATING -> RatingScreen(viewModel = viewModel)
                             MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
                             MainTab.MEALS -> MealsScreen(viewModel = viewModel)
+                            MainTab.MOSKVENOK -> MoskvenokScreen(viewModel = viewModel)
                             MainTab.EVENTS_FEED -> EventsFeedScreen(viewModel = viewModel)
                             MainTab.GRADEBOOK -> GradebookScreen(viewModel = viewModel)
                             MainTab.STUDENT_CARD -> StudentCardScreen(viewModel = viewModel)
@@ -1172,6 +1178,7 @@ fun MeshMainApp(
                             MainTab.RATING -> RatingScreen(viewModel = viewModel)
                             MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
                             MainTab.MEALS -> MealsScreen(viewModel = viewModel)
+                            MainTab.MOSKVENOK -> MoskvenokScreen(viewModel = viewModel)
                             MainTab.EVENTS_FEED -> EventsFeedScreen(viewModel = viewModel)
                             MainTab.GRADEBOOK -> GradebookScreen(viewModel = viewModel)
                             MainTab.STUDENT_CARD -> StudentCardScreen(viewModel = viewModel)
@@ -1468,6 +1475,7 @@ fun MeshMainApp(
             val allAvailableTabs = remember(isGosuslugiProvider, isCollegeRegion) {
                 MainTab.entries.filter {
                     it != MainTab.AUTH &&
+                        it != MainTab.MOSKVENOK &&
                         !(it == MainTab.SOFT_SKILLS && isGosuslugiProvider) &&
                         !(it == MainTab.WORKBOOK && isGosuslugiProvider) &&
                         (isCollegeRegion || (it != MainTab.GRADEBOOK && it != MainTab.STUDENT_CARD))
@@ -1491,10 +1499,11 @@ fun MeshMainApp(
         }
 
         if (showDrawerVisibilityDialog) {
-            val allDrawerTabs = remember(isGosuslugiProvider, isCollegeRegion) {
+            val allDrawerTabs = remember(isGosuslugiProvider, isCollegeRegion, cookieSessionLogin) {
                 ru.mesh.expressive.ui.components.buildAllDrawerTabs(
                     isCollegeRegion = isCollegeRegion,
-                    isGosuslugiProvider = isGosuslugiProvider
+                    isGosuslugiProvider = isGosuslugiProvider,
+                    includeMoskvenok = cookieSessionLogin
                 )
             }
             ru.mesh.expressive.ui.components.DrawerVisibilityDialog(
@@ -1526,6 +1535,7 @@ private fun tabTitle(tab: MainTab): String = when (tab) {
     MainTab.RATING -> "Рейтинг класса"
     MainTab.ATTENDANCE -> "Посещаемость и справки"
     MainTab.MEALS -> "Москвёнок и буфет"
+    MainTab.MOSKVENOK -> "Карта «Москвёнок»"
     MainTab.EVENTS_FEED -> "Лента событий"
     MainTab.GRADEBOOK -> "Зачетная книжка"
     MainTab.STUDENT_CARD -> "Студенческий билет"
@@ -1558,6 +1568,7 @@ private fun TabScreenContent(
         MainTab.RATING -> RatingScreen(viewModel = viewModel)
         MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
         MainTab.MEALS -> MealsScreen(viewModel = viewModel)
+        MainTab.MOSKVENOK -> MoskvenokScreen(viewModel = viewModel)
         MainTab.EVENTS_FEED -> EventsFeedScreen(viewModel = viewModel)
         MainTab.GRADEBOOK -> GradebookScreen(viewModel = viewModel)
         MainTab.STUDENT_CARD -> StudentCardScreen(viewModel = viewModel)

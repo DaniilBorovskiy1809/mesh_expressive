@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -155,7 +157,8 @@ internal fun mergeHomeworkLists(
 ): List<HomeworkItem> {
     val merged = linkedMapOf<String, HomeworkItem>()
     (primaryHwList + extraHwList).forEach { item ->
-        val key = "${item.subject}_${item.description.trim()}"
+        val dateKey = item.rawTargetDate.ifBlank { item.rawDueDate }.trim()
+        val key = "${item.subject}_${item.description.trim()}_$dateKey"
         val existing = merged[key]
         if (existing == null) {
             merged[key] = item
@@ -1641,7 +1644,10 @@ class MeshRepository(val sessionManager: SessionManager) {
         }
     }
 
-    suspend fun fetchRemoteData(forceRefresh: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun fetchRemoteData(
+        forceRefresh: Boolean = false,
+        onCriticalDataReady: (() -> Unit)? = null
+    ) = withContext(Dispatchers.IO) {
         if (!isFetchingRemote.compareAndSet(false, true)) {
             if (forceRefresh) {
                 pendingForceRefresh.set(true)
@@ -1649,7 +1655,10 @@ class MeshRepository(val sessionManager: SessionManager) {
             return@withContext
         }
         try {
-            fetchRemoteDataInternal(forceRefresh = forceRefresh)
+            fetchRemoteDataInternal(
+                forceRefresh = forceRefresh,
+                onCriticalDataReady = onCriticalDataReady
+            )
             while (pendingForceRefresh.getAndSet(false)) {
                 fetchRemoteDataInternal(forceRefresh = true)
             }
@@ -1690,7 +1699,10 @@ class MeshRepository(val sessionManager: SessionManager) {
         return first
     }
 
-    private suspend fun fetchRemoteDataInternal(forceRefresh: Boolean = false) = withContext(Dispatchers.IO) {
+    private suspend fun fetchRemoteDataInternal(
+        forceRefresh: Boolean = false,
+        onCriticalDataReady: (() -> Unit)? = null
+    ) = withContext(Dispatchers.IO) {
         if (ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider) {
             fetchGosuslugiRemoteDataInternal()
             return@withContext
@@ -2159,6 +2171,43 @@ class MeshRepository(val sessionManager: SessionManager) {
 
         val extraHwList = mutableListOf<HomeworkItem>()
 
+        suspend fun <T> fetchMobileOrWeb(
+            mobileCall: suspend (bearer: String) -> retrofit2.Response<T>,
+            webCall: suspend (raw: String, bearer: String) -> retrofit2.Response<T>
+        ): retrofit2.Response<T> {
+            val (raw, bearer) = currentRawAndBearer()
+            val mobileResp = try {
+                mobileCall(bearer)
+            } catch (_: Exception) {
+                null
+            }
+            if (mobileResp != null && mobileResp.isSuccessful && mobileResp.body() != null) {
+                return mobileResp
+            }
+            if (RegionRegistry.currentRegion.isCollege) {
+                val webResp = try {
+                    webCall(raw, bearer)
+                } catch (_: Exception) {
+                    null
+                }
+                if (webResp != null && webResp.isSuccessful && webResp.body() != null) {
+                    return webResp
+                }
+                return mobileResp ?: webResp ?: mobileCall(bearer)
+            }
+            val webResp = try {
+                webCall(raw, bearer)
+            } catch (_: Exception) {
+                null
+            }
+            if (webResp != null && webResp.isSuccessful && webResp.body() != null) {
+                return webResp
+            }
+            return mobileResp ?: webResp ?: webCall(raw, bearer)
+        }
+
+        coroutineScope {
+            val scheduleHomeworkJob = launch {
         // 2. Расписание уроков на неделю (для СПО — /api/profeducation/family/mobile/v1/schedule/short, иначе EventCalendar API)
         try {
             if (RegionRegistry.currentRegion.isCollege && dynamicStudentId > 0L) {
@@ -2412,41 +2461,6 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
         } catch (_: Exception) {}
 
-        suspend fun <T> fetchMobileOrWeb(
-            mobileCall: suspend (bearer: String) -> retrofit2.Response<T>,
-            webCall: suspend (raw: String, bearer: String) -> retrofit2.Response<T>
-        ): retrofit2.Response<T> {
-            val (raw, bearer) = currentRawAndBearer()
-            val mobileResp = try {
-                mobileCall(bearer)
-            } catch (_: Exception) {
-                null
-            }
-            if (mobileResp != null && mobileResp.isSuccessful && mobileResp.body() != null) {
-                return mobileResp
-            }
-            if (RegionRegistry.currentRegion.isCollege) {
-                val webResp = try {
-                    webCall(raw, bearer)
-                } catch (_: Exception) {
-                    null
-                }
-                if (webResp != null && webResp.isSuccessful && webResp.body() != null) {
-                    return webResp
-                }
-                return mobileResp ?: webResp ?: mobileCall(bearer)
-            }
-            val webResp = try {
-                webCall(raw, bearer)
-            } catch (_: Exception) {
-                null
-            }
-            if (webResp != null && webResp.isSuccessful && webResp.body() != null) {
-                return webResp
-            }
-            return mobileResp ?: webResp ?: webCall(raw, bearer)
-        }
-
         // 3. Домашние задания (Mobile API + Web fallback + EventCalendar)
         try {
             if (dynamicStudentId > 0) {
@@ -2546,7 +2560,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
             }
         } catch (_: Exception) {}
+            }
 
+            val periodsJob = launch {
         // 3.1. Каникулы и учебные периоды (Mobile API)
         try {
             if (dynamicStudentId > 0) {
@@ -2608,7 +2624,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
             }
         } catch (_: Exception) {}
+            }
 
+            val portfolioExamsJob = launch {
         // 3.2. Портфолио, олимпиады, награды и диагностики (Portfolio Gateway API)
         try {
             fetchPortfolioInternal(bearerToken, dynamicProfileId, _studentProfile.value.contingentGuid)
@@ -2618,7 +2636,9 @@ class MeshRepository(val sessionManager: SessionManager) {
         try {
             fetchExamsInternal(bearerToken, dynamicProfileId, _studentProfile.value.contingentGuid)
         } catch (_: Exception) {}
+            }
 
+            val marksJob = launch {
         // 4. Оценки и сводки по предметам (Mobile API)
         try {
             if (dynamicStudentId > 0) {
@@ -2916,7 +2936,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
             }
         } catch (_: Exception) {}
+            }
 
+            val socialJob = launch {
         if (!RegionRegistry.currentRegion.isCollege) {
             try {
                 // 5. Геймификация и Звезды
@@ -3244,9 +3266,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                     sessionManager.cachedRatingInfo = rInfo
 
                     if (finalAvgMark > 0.0) {
-                        val updatedProf = _studentProfile.value.copy(gpa = finalAvgMark)
-                        _studentProfile.value = updatedProf
-                        sessionManager.cachedProfile = updatedProf
+                        _studentProfile.update { it.copy(gpa = finalAvgMark) }
+                        sessionManager.cachedProfile = _studentProfile.value
                     }
 
                     // Также обновляем рейтинг и средний балл в списке одноклассников
@@ -3304,7 +3325,10 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
             }
         } catch (_: Exception) {}
+            }
 
+            val attendanceJob = launch {
+        scheduleHomeworkJob.join()
         // 8. Посещаемость (Mobile API: GET /api/family/mobile/v1/attendance)
         try {
             if (dynamicStudentId > 0) {
@@ -3485,7 +3509,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
             }
         } catch (_: Exception) {}
+            }
 
+            val avatarJob = launch {
         // 11. Аватарка профиля (GET /api/avatarmanagement/v1/{userUuid})
         try {
             if (activeGuid.isNotBlank()) {
@@ -3500,16 +3526,23 @@ class MeshRepository(val sessionManager: SessionManager) {
                     val avatars = avatarResp.body()!!
                     val defaultAvatar = avatars.find { it.isDefault } ?: avatars.firstOrNull()
                     if (defaultAvatar != null) {
-                        val updatedProfile = _studentProfile.value.copy(
-                            avatarUrl = defaultAvatar.url,
-                            avatarId = defaultAvatar.id
-                        )
-                        _studentProfile.value = updatedProfile
-                        sessionManager.cachedProfile = updatedProfile
+                        _studentProfile.update {
+                            it.copy(
+                                avatarUrl = defaultAvatar.url,
+                                avatarId = defaultAvatar.id
+                            )
+                        }
+                        sessionManager.cachedProfile = _studentProfile.value
                     }
                 }
             }
         } catch (_: Exception) {}
+            }
+
+            joinAll(scheduleHomeworkJob, marksJob, periodsJob)
+            syncMarksIntoSchedule(_subjectSummaries.value, todayStr, tomorrowStr)
+            onCriticalDataReady?.invoke()
+        }
     }
 
     private fun mapLessonDtoList(dtoList: List<LessonScheduleItemResponseDTO>): List<LessonScheduleItem> {

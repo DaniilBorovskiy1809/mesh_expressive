@@ -15,8 +15,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
 import java.util.Locale
+import ru.mesh.expressive.MeshApplication
 import ru.mesh.expressive.util.CollegeScheduleUtils
+import ru.mesh.expressive.data.local.CookieRefresh
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.data.remote.AttestationResponseDTO
@@ -27,9 +32,12 @@ import ru.mesh.expressive.data.remote.StudentCardDTO
 import ru.mesh.expressive.data.remote.StudentCardQrDTO
 import ru.mesh.expressive.data.repository.AutoCompleteResult
 import ru.mesh.expressive.data.repository.MeshRepository
+import ru.mesh.expressive.data.repository.MoskvenokException
+import ru.mesh.expressive.data.repository.MoskvenokRepository
+import ru.mesh.expressive.data.repository.MoskvenokUiState
 
 enum class MainTab {
-    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, WORKBOOK, ATTENDANCE, MEALS, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
+    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, WORKBOOK, ATTENDANCE, MEALS, MOSKVENOK, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
 }
 
 enum class DashboardDay {
@@ -119,6 +127,22 @@ class MeshMainViewModel(
     val hapticFeedbackEnabled: StateFlow<Boolean> = _hapticFeedbackEnabled.asStateFlow()
 
     private val gitHubUpdateManager = GitHubUpdateManager()
+
+    private val moskvenokRepository: MoskvenokRepository? by lazy {
+        MeshApplication.appContext?.let { MoskvenokRepository(it, sessionManager) }
+    }
+
+    private val _moskvenokState = MutableStateFlow(MoskvenokUiState())
+    val moskvenokState: StateFlow<MoskvenokUiState> = _moskvenokState.asStateFlow()
+
+    private val _cookieSessionLogin = MutableStateFlow(sessionManager.resolveCookieSessionLogin())
+    val cookieSessionLogin: StateFlow<Boolean> = _cookieSessionLogin.asStateFlow()
+
+    private fun setCookieSessionLogin(value: Boolean) {
+        sessionManager.cookieSessionLogin = value
+        _cookieSessionLogin.value = value
+        if (!value) _moskvenokState.value = MoskvenokUiState()
+    }
 
     private val _isAutoUpdatesAndCounterEnabled = MutableStateFlow(sessionManager.isAutoUpdatesAndCounterEnabled)
     val isAutoUpdatesAndCounterEnabled: StateFlow<Boolean> = _isAutoUpdatesAndCounterEnabled.asStateFlow()
@@ -680,6 +704,7 @@ class MeshMainViewModel(
             res.onSuccess { token ->
                 val safeToken = token?.takeIf { it.isNotBlank() }
                 if (safeToken != null) {
+                    setCookieSessionLogin(false)
                     saveAuthToken(safeToken)
                     onSuccess()
                 } else {
@@ -695,6 +720,35 @@ class MeshMainViewModel(
         _isOAuthLoading.value = false
         _oAuthError.value = null
         _authWebViewUrl.value = null
+    }
+
+    /** Called by the QR panel after a successful scan. */
+    fun completeQrLogin(token: String, jar: Map<String, String>) {
+        sessionManager.authCookies = CookieRefresh.jarToJson(jar)
+        setCookieSessionLogin(true)
+        saveAuthToken(token)
+    }
+
+    private fun tryCookieRefreshOrFail() {
+        val raw = sessionManager.authCookies
+        if (raw.isNullOrBlank()) {
+            onTokenRefreshFailed()
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val jar = CookieRefresh.parseJar(raw)
+                    CookieRefresh.refresh(jar)
+                }.getOrNull()
+            }
+            if (result != null) {
+                sessionManager.authCookies = CookieRefresh.jarToJson(result.jar)
+                onTokenRefreshSuccess(result.token)
+            } else {
+                onTokenRefreshFailed()
+            }
+        }
     }
 
     private val _isTokenRefreshing = MutableStateFlow(false)
@@ -726,10 +780,10 @@ class MeshMainViewModel(
                 if (safeToken != null) {
                     onTokenRefreshSuccess(safeToken)
                 } else {
-                    onTokenRefreshFailed()
+                    tryCookieRefreshOrFail()
                 }
             }.onFailure {
-                onTokenRefreshFailed()
+                tryCookieRefreshOrFail()
             }
         }
     }
@@ -965,6 +1019,79 @@ class MeshMainViewModel(
                 refreshCircles()
             }
         }
+    }
+
+    fun loadMoskvenok(forceRefresh: Boolean = false, qrOnly: Boolean = false) {
+        if (!_cookieSessionLogin.value) {
+            _moskvenokState.value = MoskvenokUiState()
+            return
+        }
+        val repository = moskvenokRepository
+        if (repository == null) {
+            _moskvenokState.value = _moskvenokState.value.copy(
+                isLoading = false,
+                isRefreshingQr = false,
+                error = "Не удалось получить доступ к хранилищу приложения."
+            )
+            return
+        }
+        val current = _moskvenokState.value
+        if (current.isLoading || current.isEnabling || current.isRefreshingQr) return
+        _moskvenokState.value = current.copy(
+            isLoading = !qrOnly,
+            isRefreshingQr = qrOnly,
+            error = null
+        )
+        viewModelScope.launch {
+            try {
+                val snapshot = repository.load(forceRefresh)
+                _moskvenokState.value = MoskvenokUiState(snapshot = snapshot)
+            } catch (error: Exception) {
+                _moskvenokState.value = _moskvenokState.value.copy(
+                    isLoading = false,
+                    isRefreshingQr = false,
+                    error = describeMoskvenokError(error)
+                )
+            }
+        }
+    }
+
+    fun refreshMoskvenokQr() {
+        loadMoskvenok(forceRefresh = true, qrOnly = true)
+    }
+
+    fun enableMoskvenok() {
+        if (!_cookieSessionLogin.value) return
+        val repository = moskvenokRepository
+        if (repository == null) {
+            _moskvenokState.value = _moskvenokState.value.copy(
+                error = "Не удалось получить доступ к хранилищу приложения."
+            )
+            return
+        }
+        val current = _moskvenokState.value
+        if (current.isLoading || current.isEnabling || current.isRefreshingQr) return
+        _moskvenokState.value = current.copy(isEnabling = true, error = null)
+        viewModelScope.launch {
+            try {
+                val snapshot = repository.enable()
+                _moskvenokState.value = MoskvenokUiState(snapshot = snapshot)
+            } catch (error: Exception) {
+                _moskvenokState.value = _moskvenokState.value.copy(
+                    isEnabling = false,
+                    error = describeMoskvenokError(error)
+                )
+            }
+        }
+    }
+
+    private fun describeMoskvenokError(error: Throwable): String {
+        if (error is MoskvenokException && error.requiresRelogin) {
+            return error.message?.takeIf { it.isNotBlank() }
+                ?: "Сессия id.mos.ru истекла. Войдите заново по QR-ссылке."
+        }
+        return error.message?.takeIf { it.isNotBlank() }
+            ?: "Не удалось загрузить «Москвёнок». Попробуйте позже."
     }
 
     fun refreshCircles() {
@@ -1533,6 +1660,7 @@ class MeshMainViewModel(
             Triple(MainTab.WORKBOOK, "Электронная тетрадь", "Тетрадь, проверочные, контрольные, работы, файлы, фото"),
             Triple(MainTab.ATTENDANCE, "Посещаемость", "Пропуски, вход, школа"),
             Triple(MainTab.MEALS, "Питание", "Столовая, баланс, буфет"),
+            Triple(MainTab.MOSKVENOK, "Москвёнок", "Карта, QR, проход в школу, id.mos.ru"),
             Triple(MainTab.PORTFOLIO, "Портфолио", "Достижения, грамоты, олимпиады"),
             Triple(MainTab.SETTINGS, "Настройки", "Оформление, тема, профиль, обои")
         ).let { base ->
@@ -1548,6 +1676,7 @@ class MeshMainViewModel(
         val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
         for ((tab, title, keywords) in tabEntries) {
             if ((tab == MainTab.SOFT_SKILLS || tab == MainTab.WORKBOOK) && isGosuslugiProvider) continue
+            if (tab == MainTab.MOSKVENOK && !_cookieSessionLogin.value) continue
             val score = fuzzyScore(q, title, keywords)
             if (score != null) {
                 scored.add(
@@ -1794,6 +1923,11 @@ class MeshMainViewModel(
             sessionManager.migratedCirclesDrawerV1 = true
             sessionManager.drawerVisibleTabs = parsed.joinToString(",") { it.name }
         }
+        if (!sessionManager.migratedMoskvenokDrawerV1) {
+            parsed.add(MainTab.MOSKVENOK)
+            sessionManager.migratedMoskvenokDrawerV1 = true
+            sessionManager.drawerVisibleTabs = parsed.joinToString(",") { it.name }
+        }
         if (!sessionManager.migratedWorkbookDrawerV1) {
             parsed.add(MainTab.WORKBOOK)
             sessionManager.migratedWorkbookDrawerV1 = true
@@ -1812,6 +1946,7 @@ class MeshMainViewModel(
         )
         private val DEFAULT_DRAWER_TABS = setOf(
             MainTab.MEALS,
+            MainTab.MOSKVENOK,
             MainTab.ATTENDANCE,
             MainTab.CLASSMATES,
             MainTab.CIRCLES,
@@ -1923,8 +2058,18 @@ class MeshMainViewModel(
     fun refreshData(force: Boolean = true) {
         viewModelScope.launch {
             _isRefreshing.value = true
+            var criticalReady = false
+            fun finishCritical() {
+                if (!criticalReady) {
+                    criticalReady = true
+                    _isRefreshing.value = false
+                }
+            }
             try {
-                repository.fetchRemoteData(forceRefresh = force)
+                repository.fetchRemoteData(
+                    forceRefresh = force,
+                    onCriticalDataReady = ::finishCritical
+                )
                 if (_currentTab.value == MainTab.SOFT_SKILLS || softSkillsState.value.periods.isNotEmpty()) {
                     repository.fetchSoftSkills(
                         requestedAcademicYearId = softSkillsState.value.selectedAcademicYearId,
@@ -1936,7 +2081,7 @@ class MeshMainViewModel(
                 }
             } catch (_: Exception) {
             } finally {
-                _isRefreshing.value = false
+                finishCritical()
             }
         }
     }
@@ -1949,6 +2094,7 @@ class MeshMainViewModel(
             } catch (_: Exception) {}
             repository.logout()
             sessionManager.clear()
+            setCookieSessionLogin(false)
             _currentTab.value = MainTab.AUTH
         }
     }
@@ -1959,6 +2105,7 @@ class MeshMainViewModel(
             android.webkit.CookieManager.getInstance().flush()
         } catch (_: Exception) {}
         repository.logout()
+        setCookieSessionLogin(false)
         _currentTab.value = MainTab.AUTH
     }
 

@@ -113,6 +113,7 @@ fun SettingsScreen(
     val dockTabs by viewModel.dockTabs.collectAsState()
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
+    val cookieSessionLogin by viewModel.cookieSessionLogin.collectAsState()
     val customClubs by viewModel.customClubs.collectAsState()
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
@@ -1211,6 +1212,7 @@ fun SettingsScreen(
         val allAvailableTabs = remember(isGosuslugiProvider, isCollegeRegion) {
             MainTab.entries.filter {
                 it != MainTab.AUTH &&
+                    it != MainTab.MOSKVENOK &&
                     !(it == MainTab.SOFT_SKILLS && isGosuslugiProvider) &&
                     !(it == MainTab.WORKBOOK && isGosuslugiProvider) &&
                     (isCollegeRegion || (it != MainTab.GRADEBOOK && it != MainTab.STUDENT_CARD))
@@ -1235,10 +1237,11 @@ fun SettingsScreen(
 
     if (showDrawerVisibilityDialog) {
         val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
-        val allDrawerTabs = remember(isGosuslugiProvider, isCollegeRegion) {
+        val allDrawerTabs = remember(isGosuslugiProvider, isCollegeRegion, cookieSessionLogin) {
             buildAllDrawerTabs(
                 isCollegeRegion = isCollegeRegion,
-                isGosuslugiProvider = isGosuslugiProvider
+                isGosuslugiProvider = isGosuslugiProvider,
+                includeMoskvenok = cookieSessionLogin
             )
         }
         DrawerVisibilityDialog(
