@@ -12,6 +12,16 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
+/**
+ * Pull-to-refresh для Material3 1.2.x.
+ *
+ * Держим индикатор всегда в композиции: если добавлять/убирать его по
+ * `progress`, контейнер появляется и исчезает рывком — визуально «мигает».
+ *
+ * Жест и программное обновление разделены флагом [startedProgrammatically]:
+ * `startRefresh()` сам меняет `state.isRefreshing`, и без флага это повторно
+ * вызывало `onRefresh()` (двойной запрос и мигание данных).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExpressivePullToRefreshBox(
@@ -21,17 +31,28 @@ fun ExpressivePullToRefreshBox(
     content: @Composable BoxScope.() -> Unit
 ) {
     val state = rememberPullToRefreshState()
+    var startedProgrammatically by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.isRefreshing) {
-        if (state.isRefreshing && !isRefreshing) {
-            onRefresh()
+        if (state.isRefreshing) {
+            if (startedProgrammatically) {
+                startedProgrammatically = false
+            } else {
+                onRefresh()
+            }
         }
     }
 
     LaunchedEffect(isRefreshing) {
         if (isRefreshing) {
-            if (!state.isRefreshing) state.startRefresh()
-        } else {
+            if (!state.isRefreshing) {
+                startedProgrammatically = true
+                state.startRefresh()
+            }
+        } else if (state.isRefreshing) {
+            // Быстрый ответ из кэша не должен выглядеть как вспышка:
+            // даём индикатору минимум ~250 мс, затем плавно закрываем.
+            delay(250)
             state.endRefresh()
         }
     }
@@ -41,13 +62,11 @@ fun ExpressivePullToRefreshBox(
     ) {
         content()
 
-        if (state.isRefreshing || state.progress > 0.05f) {
-            PullToRefreshContainer(
-                state = state,
-                modifier = Modifier.align(Alignment.TopCenter),
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-        }
+        PullToRefreshContainer(
+            state = state,
+            modifier = Modifier.align(Alignment.TopCenter),
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+        )
     }
 }

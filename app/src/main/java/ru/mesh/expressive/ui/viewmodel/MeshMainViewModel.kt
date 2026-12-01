@@ -34,7 +34,6 @@ import ru.mesh.expressive.data.repository.MeshRepository
 import ru.mesh.expressive.data.repository.MoskvenokException
 import ru.mesh.expressive.data.repository.MoskvenokRepository
 import ru.mesh.expressive.data.repository.MoskvenokUiState
-import ru.mesh.expressive.data.repository.browserTargetForLaunch
 
 enum class MainTab {
     DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, ATTENDANCE, MEALS, MOSKVENOK, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
@@ -53,6 +52,13 @@ enum class RatingPeriodMode(val title: String) {
     SEMESTER("За полугодие"),
     MONTH("За месяц")
 }
+
+/** Открытие нативного решателя ЦДЗ. [nonce] даёт свежий ViewModel на каждое окно. */
+data class CdzSolveLaunch(
+    val url: String,
+    val title: String,
+    val nonce: Long
+)
 
 data class DockSearchResult(
     val id: String,
@@ -2328,6 +2334,10 @@ class MeshMainViewModel(
     private val _activeTestExecutionTitle = MutableStateFlow<String?>(null)
     val activeTestExecutionTitle: StateFlow<String?> = _activeTestExecutionTitle.asStateFlow()
 
+    private val _activeCdzSolve = MutableStateFlow<CdzSolveLaunch?>(null)
+    val activeCdzSolve: StateFlow<CdzSolveLaunch?> = _activeCdzSolve.asStateFlow()
+    private var cdzSolveNonce = 0L
+
     private val _busyWorkId = MutableStateFlow<String?>(null)
     val busyWorkId: StateFlow<String?> = _busyWorkId.asStateFlow()
 
@@ -2426,9 +2436,36 @@ class MeshMainViewModel(
         homeworkEntryId: Long? = null,
         materialUuid: String? = null
     ) {
-        // Сохранённый результат ЦДЗ нельзя открывать в WebView: это обычная
-        // HTML-страница результата, а не запуск теста. Даже если карточка
-        // материала не успела получить LRS-статус, route остаётся нативным.
+        // Сохранённый результат ЦДЗ нельзя открывать в нативном решателе:
+        // это обычная HTML-страница результата, а не запуск теста. Даже если
+        // карточка материала не успела получить LRS-статус, route остаётся
+        // нативным просмотром результата.
+        if (CdzResultUrl.isResultUrl(url)) {
+            openCdzResult(url, title)
+            return
+        }
+        viewModelScope.launch {
+            val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid)
+            cdzSolveNonce += 1
+            _activeCdzSolve.value = CdzSolveLaunch(
+                url = resolvedUrl.ifBlank { url },
+                title = title,
+                nonce = cdzSolveNonce
+            )
+        }
+    }
+
+    /**
+     * Отдельная кнопка «встроенный браузер»: открывает тот же запуск теста
+     * в WebView внутри приложения, без внешнего системного браузера.
+     */
+    fun openTestInAppBrowser(
+        url: String,
+        title: String = "Тестовое задание",
+        homeworkEntryId: Long? = null,
+        materialUuid: String? = null
+    ) {
+        if (url.isBlank()) return
         if (CdzResultUrl.isResultUrl(url)) {
             openCdzResult(url, title)
             return
@@ -2439,6 +2476,10 @@ class MeshMainViewModel(
             val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid)
             _activeTestExecutionUrl.value = resolvedUrl
         }
+    }
+
+    fun closeCdzSolve() {
+        _activeCdzSolve.value = null
     }
 
     fun startGamificationWork(work: WorkItem, onError: (String) -> Unit) {
@@ -2481,35 +2522,6 @@ class MeshMainViewModel(
                 repository.refreshGamificationWorks()
             }
         }
-    }
-
-    // Ссылка, которую нужно открыть во внешнем браузере. Резолвится тем же
-    // способом, что и внутренний запуск теста, чтобы браузер получил свежий
-    // launcher, а не устаревший URL из карточки.
-    private val _pendingExternalUrl = MutableStateFlow<String?>(null)
-    val pendingExternalUrl: StateFlow<String?> = _pendingExternalUrl.asStateFlow()
-
-    fun openTestInBrowser(
-        url: String,
-        title: String = "Результат ЦДЗ",
-        homeworkEntryId: Long? = null,
-        materialUuid: String? = null
-    ) {
-        if (url.isBlank()) return
-        // Сохранённый результат ЦДЗ остаётся нативным и здесь.
-        if (CdzResultUrl.isResultUrl(url)) {
-            openCdzResult(url, title)
-            return
-        }
-        viewModelScope.launch {
-            val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid)
-            val target = browserTargetForLaunch(resolvedUrl.ifBlank { url })
-            _pendingExternalUrl.value = target
-        }
-    }
-
-    fun consumePendingExternalUrl() {
-        _pendingExternalUrl.value = null
     }
 
     private val _isDownloadingFile = MutableStateFlow(false)

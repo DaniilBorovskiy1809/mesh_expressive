@@ -74,4 +74,51 @@ internal interface CdzReadApi {
         @Path("attempt") attempt: Long,
         @HeaderMap headers: Map<String, String>
     ): Response<CdzAttemptResultResponse>
+
+    @GET("webtests/exam/rest/secure/challenge/{challenge}/attempt/{attempt}/result")
+    suspend fun resultRaw(
+        @Path("challenge") challenge: String,
+        @Path("attempt") attempt: Long,
+        @HeaderMap headers: Map<String, String>
+    ): Response<ResponseBody>
+
+    // --- Нативное решение ЦДЗ (порт MESHFOSS CdzNativeClient) ---
+
+    @GET("webtests/exam/rest/secure/challenge/{challenge}/info")
+    suspend fun challengeInfo(
+        @Path("challenge") challenge: String,
+        @HeaderMap headers: Map<String, String>
+    ): Response<ResponseBody>
+
+    @GET("webtests/exam/rest/secure/challenge/{challenge}/assignments/my")
+    suspend fun assignmentsMy(
+        @Path("challenge") challenge: String,
+        @HeaderMap headers: Map<String, String>
+    ): Response<ResponseBody>
+
+    @GET("webtests/exam/rest/secure/challenge/assignment/context/{contextId}/result")
+    suspend fun assignmentContextResult(
+        @Path("contextId") contextId: Long,
+        @HeaderMap headers: Map<String, String>
+    ): Response<ResponseBody>
+
+    @POST("webtests/exam/rest/secure/challenge/{challenge}/start-attempt")
+    suspend fun startAttempt(
+        @Path("challenge") challenge: String,
+        @HeaderMap headers: Map<String, String>,
+        @Body body: RequestBody
+    ): Response<ResponseBody>
+
+    @POST("webtests/exam/rest/secure/challenge/task/answer")
+    suspend fun sendAnswer(
+        @HeaderMap headers: Map<String, String>,
+        @Body body: RequestBody
+    ): Response<ResponseBody>
+
+    @POST("webtests/exam/rest/secure/challenge/{challenge}/complete_attempt")
+    suspend fun completeAttempt(
+        @Path("challenge") challenge: String,
+        @HeaderMap headers: Map<String, String>,
+        @Body body: RequestBody
+    ): Response<ResponseBody>
 }

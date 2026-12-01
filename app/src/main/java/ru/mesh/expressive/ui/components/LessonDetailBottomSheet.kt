@@ -783,7 +783,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                         viewModel.openCdzResult(url, "${lesson.subject}: ${testMat.title}")
                                     },
                                     onOpenInBrowser = { url ->
-                                        viewModel.openTestInBrowser(url)
+                                        viewModel.openTestInAppBrowser(url)
                                     }
                                 )
                             }
@@ -1798,7 +1798,7 @@ fun DigitalTestMaterialRow(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            if (hasCompletionStatus) "В браузере" else "Решить в браузере",
+                            "Встроенный браузер",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold
                         )

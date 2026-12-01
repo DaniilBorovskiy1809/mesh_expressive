@@ -318,16 +318,6 @@ fun MeshMainApp(
     val activeGpa by viewModel.activeGpa.collectAsState()
     val view = LocalView.current
     val context = LocalContext.current
-    val pendingExternalUrl by viewModel.pendingExternalUrl.collectAsState()
-
-    // Внешний браузер для тестов/материалов: URL уже резолвнут view-моделью.
-    LaunchedEffect(pendingExternalUrl) {
-        val url = pendingExternalUrl ?: return@LaunchedEffect
-        runCatching {
-            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-        }
-        viewModel.consumePendingExternalUrl()
-    }
 
     var isDockClickAnimating by remember { mutableStateOf(false) }
 
@@ -1358,6 +1348,7 @@ fun MeshMainApp(
         ru.mesh.expressive.ui.components.MarkDetailBottomSheet(viewModel = viewModel)
         ru.mesh.expressive.ui.components.HomeworkDetailBottomSheet(viewModel = viewModel)
         ru.mesh.expressive.ui.components.TestExecutionWebViewDialog(viewModel = viewModel)
+        ru.mesh.expressive.ui.components.CdzSolveDialog(viewModel = viewModel)
         ru.mesh.expressive.ui.components.CdzResultDialog(viewModel = viewModel)
 
         if (showOnboardingGuide && currentTab != MainTab.AUTH) {

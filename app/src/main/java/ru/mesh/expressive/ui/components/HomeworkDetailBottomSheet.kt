@@ -340,7 +340,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                         viewModel.openCdzResult(url, "${hw.subject}: ${testMat.title}")
                                     },
                                     onOpenInBrowser = { url ->
-                                        viewModel.openTestInBrowser(
+                                        viewModel.openTestInAppBrowser(
                                             url = url,
                                             homeworkEntryId = hw.homeworkEntryId
                                                 ?: hw.homeworkEntryStudentId
@@ -417,7 +417,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                         }
                                         FilledTonalButton(
                                             onClick = {
-                                                viewModel.openTestInBrowser(
+                                                viewModel.openTestInAppBrowser(
                                                     url = directUrl,
                                                     homeworkEntryId = hw.homeworkEntryId
                                                         ?: hw.homeworkEntryStudentId
@@ -433,7 +433,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("В браузере", style = MaterialTheme.typography.labelMedium)
+                                            Text("Встроенный браузер", style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
                                 }
