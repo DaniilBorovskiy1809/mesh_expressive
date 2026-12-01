@@ -2,6 +2,7 @@ package ru.mesh.expressive.data.repository
 
 import android.content.Context
 import android.provider.Settings
+import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -49,6 +50,7 @@ class MoskvenokRepository(
 ) {
 
     private val appContext = context.applicationContext
+    private val gson = Gson()
 
     private val api by lazy {
         MoskvenokApi.service(MeshNetworkClient.noRedirectOkHttpClient)
@@ -125,7 +127,8 @@ class MoskvenokRepository(
             val snapshot = load(forceRefresh = index == 0)
             if (snapshot.enabled || snapshot.processing) return@withContext snapshot
         }
-        load(forceRefresh = true)
+        val last = load(forceRefresh = true)
+        if (last.enabled) last else MoskvenokSnapshot(enabled = true, processing = true)
     }
 
     private fun snapshotFrom(document: MoskvenokDocumentResponse): MoskvenokSnapshot =
@@ -173,6 +176,9 @@ class MoskvenokRepository(
         )
 
         sessionManager.mosIdSession = result.sessionId
+        if (result.cookies.isNotEmpty()) {
+            sessionManager.authCookies = gson.toJson(result.cookies)
+        }
         return result.sessionId
     }
 

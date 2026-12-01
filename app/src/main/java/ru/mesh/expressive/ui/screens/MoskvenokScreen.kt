@@ -335,8 +335,11 @@ private fun MoskvenokQrCard(
                     )
                 } else {
                     Text(
-                        text = payload?.takeIf { it.isNotBlank() }
-                            ?: "QR-код ещё не готов. Нажмите «Обновить QR».",
+                        text = if (payload.isNullOrBlank()) {
+                            "QR-код ещё не готов. Нажмите «Обновить QR»."
+                        } else {
+                            "Не удалось построить QR-код."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

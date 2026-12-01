@@ -294,6 +294,7 @@ class SessionManager(context: Context) {
             remove("class_uid")
             remove("class_unit_id")
             remove("college_role_id")
+            remove("mos_id_session")
         }.apply()
         RegionRegistry.setCollegeRoleId("32")
     }
