@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.PendingActions
 import androidx.compose.material.icons.rounded.Today
@@ -122,8 +123,11 @@ fun HomeworkContent(
     initialFilter: String = "На завтра"
 ) {
     var filter by remember { mutableStateOf(initialFilter) }
-    val filters = remember { listOf("На сегодня", "На завтра", "Все", "Активные", "с ЦДЗ") }
+    val filters = remember { listOf("На сегодня", "На завтра", "Все", "Прошлые", "Активные", "с ЦДЗ") }
     val nextSchoolDayInfo = remember { computeNextSchoolDayInfo() }
+    val todayIso = remember {
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
+    }
     val context = LocalContext.current
     var copiedTomorrow by remember { mutableStateOf(false) }
 
@@ -147,18 +151,22 @@ fun HomeworkContent(
         homeworkList.count { !it.isDone && it.hasDigitalTest }
     }
 
-    val filteredList = remember(homeworkList, filter, nextSchoolDayInfo, hideCompletedHomework) {
+    val filteredList = remember(homeworkList, filter, nextSchoolDayInfo, hideCompletedHomework, todayIso) {
         val baseList = if (hideCompletedHomework) homeworkList.filter { !it.isDone } else homeworkList
         when (filter) {
             "На сегодня" -> baseList.filter { it.matchesToday() }
             "На завтра" -> baseList.filter { it.matchesNextSchoolDay(nextSchoolDayInfo) }
+            "Прошлые" -> baseList.filter { hw ->
+                val iso = hw.rawTargetDate.ifBlank { hw.rawDueDate }.substringBefore("T").trim()
+                iso.isNotBlank() && iso < todayIso
+            }
             "Активные" -> baseList.filter { !it.isDone }
             "с ЦДЗ" -> baseList.filter { it.hasDigitalTest }
             else -> baseList
         }
     }
 
-    val entries = remember(filteredList, filter) {
+    val entries = remember(filteredList, filter, todayIso) {
         if (filteredList.isEmpty()) {
             emptyList()
         } else if (filter == "На завтра" || filter == "На сегодня") {
@@ -205,8 +213,24 @@ fun HomeworkContent(
                     hw.targetDate.ifBlank { hw.dueDate }.ifBlank { "no_date" }
                 }
             }
+            val isoRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+            val orderedGroups = if (filter == "Прошлые") {
+                grouped.entries.sortedByDescending { it.key }
+            } else {
+                val (pastEntries, upcomingOrOther) = grouped.entries.partition { (key, _) ->
+                    isoRegex.matches(key) && key < todayIso
+                }
+                val sortedUpcoming = upcomingOrOther.sortedBy { (key, _) ->
+                    if (isoRegex.matches(key)) key else "9999-99-99"
+                }
+                val sortedPast = pastEntries.sortedByDescending { it.key }
+                sortedUpcoming + sortedPast
+            }
             buildList {
-                grouped.entries.forEachIndexed { gIdx, (groupKey, groupItems) ->
+                orderedGroups.forEachIndexed { gIdx, (groupKey, rawItems) ->
+                    val groupItems = rawItems.sortedWith(
+                        compareBy<HomeworkItem> { it.isDone }.thenBy { it.subject }
+                    )
                     val first = groupItems.first()
                     val iso = first.rawTargetDate.ifBlank { first.rawDueDate }.substringBefore("T").trim()
                     val headerTitle = when {
@@ -409,8 +433,9 @@ fun HomeworkContent(
                         label = { it },
                         icon = { f ->
                             when (f) {
-                                "На завтра" -> Icons.Rounded.Today
+                                "На завтра", "На сегодня" -> Icons.Rounded.Today
                                 "Все" -> Icons.Rounded.Checklist
+                                "Прошлые" -> Icons.Rounded.History
                                 "Активные" -> Icons.Rounded.PendingActions
                                 else -> Icons.Rounded.FactCheck
                             }
@@ -426,6 +451,8 @@ fun HomeworkContent(
                 item(key = "homework_empty") {
                     val emptySubtitle = when (filter) {
                         "На завтра" -> "На ближайший учебный день заданий не найдено"
+                        "На сегодня" -> "На сегодня заданий не найдено"
+                        "Прошлые" -> "Заданий за прошлые дни не найдено"
                         "Активные" -> "Все домашние задания выполнены"
                         "с ЦДЗ" -> "Заданий с ЦДЗ не найдено"
                         else -> "Домашние задания отсутствуют"

@@ -1803,6 +1803,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         val yesterdayStr = sdf.format(Date(System.currentTimeMillis() - 86400000L))
         val tomorrowStr = sdf.format(Date(System.currentTimeMillis() + 86400000L))
         val weekAgoStr = sdf.format(Date(System.currentTimeMillis() - 7L * 86400000L))
+        val twoWeeksAgoStr = sdf.format(Date(System.currentTimeMillis() - 14L * 86400000L))
         val twoWeeksAheadStr = sdf.format(Date(System.currentTimeMillis() + 14L * 86400000L))
 
         val cal = java.util.Calendar.getInstance()
@@ -2536,7 +2537,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                             RegionRegistry.currentRegion.mesSubsystem,
                             "diary-mobile",
                             dynamicStudentId,
-                            weekAgoStr,
+                            twoWeeksAgoStr,
                             twoWeeksAheadStr
                         )
                     },
@@ -2545,7 +2546,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                             token = raw,
                             profileId = dynamicProfileId,
                             studentId = dynamicStudentId,
-                            from = weekAgoStr,
+                            from = twoWeeksAgoStr,
                             to = twoWeeksAheadStr,
                             bearerToken = bearer
                         )
