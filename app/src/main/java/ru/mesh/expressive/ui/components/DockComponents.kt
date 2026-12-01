@@ -10,7 +10,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -28,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Assignment
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -127,6 +131,7 @@ fun mainTabMeta(tab: MainTab): Triple<ImageVector, ImageVector, String> {
         MainTab.CLASSMATES -> Triple(Icons.Rounded.Groups, Icons.Rounded.Groups, "Класс")
         MainTab.CIRCLES -> Triple(Icons.Rounded.Explore, Icons.Rounded.Explore, "Кружки")
         MainTab.SOFT_SKILLS -> Triple(Icons.Rounded.Psychology, Icons.Rounded.Psychology, "Навыки")
+        MainTab.WORKBOOK -> Triple(Icons.Rounded.AutoStories, Icons.Rounded.AutoStories, "Тетрадь")
         MainTab.ATTENDANCE -> Triple(Icons.Rounded.CheckCircle, Icons.Rounded.CheckCircle, "Визиты")
         MainTab.MEALS -> Triple(Icons.Rounded.Restaurant, Icons.Rounded.Restaurant, "Питание")
         MainTab.MOSKVENOK -> Triple(Icons.Rounded.Badge, Icons.Rounded.Badge, "Москвёнок")
@@ -139,6 +144,7 @@ fun mainTabMeta(tab: MainTab): Triple<ImageVector, ImageVector, String> {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExpressiveCapsuleDock(
     currentTab: MainTab,
@@ -146,6 +152,8 @@ fun ExpressiveCapsuleDock(
     onTabSelected: (MainTab) -> Unit,
     rightAction: String = "SETTINGS",
     onRightActionClick: () -> Unit = {},
+    onRightActionLongClick: (() -> Unit)? = null,
+    rightActionMenuContent: @Composable () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (tabs.isEmpty()) return
@@ -336,25 +344,41 @@ fun ExpressiveCapsuleDock(
                 else -> SymbolSettings to "Настройки"
             }
 
-            Surface(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onRightActionClick()
-                },
-                modifier = Modifier.size(62.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shadowElevation = 6.dp,
-                border = borderStroke
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = actionIcon,
-                        contentDescription = actionDesc,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
-                    )
+            Box {
+                Surface(
+                    modifier = Modifier.size(62.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shadowElevation = 6.dp,
+                    border = borderStroke
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .combinedClickable(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onRightActionClick()
+                                },
+                                onLongClick = onRightActionLongClick?.let { longClick ->
+                                    {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        longClick()
+                                    }
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = actionIcon,
+                            contentDescription = actionDesc,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
+                rightActionMenuContent()
             }
         }
     }

@@ -448,7 +448,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                         } else emptyList()
                                     CollegeScheduleUtils.analyzeCollegeDay(day.dateStr, dayRaw)
                                 } else null
-                                val isCollegeMonday = isCollegeMode && collegeBadge?.isMonday == true
+                                val isCollegeMonday = false
 
                                 val shape: Shape = when {
                                     displayedWeekDays.size == 1 -> RoundedCornerShape(percent = 50)
@@ -612,23 +612,6 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.tertiary)
-                                    )
-                                    Text(
-                                        text = "Пн к 8:00",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
                                 CollegeLegendChip(
                                     kind = CollegeCornerShapeKind.STAR,
                                     color = MaterialTheme.colorScheme.primary,

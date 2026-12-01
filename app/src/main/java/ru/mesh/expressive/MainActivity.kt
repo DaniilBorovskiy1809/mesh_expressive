@@ -13,6 +13,7 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
@@ -90,7 +91,36 @@ class MainActivity : ComponentActivity() {
         val sessionManager = SessionManager(applicationContext)
         val repository = MeshRepository(sessionManager)
 
+        val imageHttpClient = okhttp3.OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val host = req.url.host
+                if (req.url.isHttps && ru.mesh.expressive.data.remote.RegionRegistry.isKnownSchoolHost(host)) {
+                    val builder = req.newBuilder()
+                    val token = sessionManager.authToken
+                    if (!token.isNullOrBlank()) {
+                        val bearer = if (token.startsWith("Bearer ", ignoreCase = true)) token else "Bearer $token"
+                        val raw = token.removePrefix("Bearer ").removePrefix("bearer ").trim()
+                        if (req.header("Authorization") == null) builder.addHeader("Authorization", bearer)
+                        if (req.header("Auth-Token") == null) builder.addHeader("Auth-Token", raw)
+                    }
+                    val profId = sessionManager.profileId
+                    if (profId.isNotBlank() && req.header("Profile-Id") == null) {
+                        builder.addHeader("Profile-Id", profId)
+                    }
+                    val activeSub = sessionManager.getActiveRegion().mesSubsystem.ifBlank { "familymp" }
+                    if (req.header("x-mes-subsystem") == null) {
+                        builder.addHeader("x-mes-subsystem", activeSub)
+                    }
+                    chain.proceed(builder.build())
+                } else {
+                    chain.proceed(req)
+                }
+            }
+            .build()
+
         val imageLoader = coil.ImageLoader.Builder(this)
+            .okHttpClient(imageHttpClient)
             .components {
                 if (android.os.Build.VERSION.SDK_INT >= 28) {
                     add(coil.decode.ImageDecoderDecoder.Factory())
@@ -230,6 +260,14 @@ fun MeshMainApp(
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
     val cookieSessionLogin by viewModel.cookieSessionLogin.collectAsState()
+    val dashboardBlocks by viewModel.dashboardBlocks.collectAsState()
+    val isDashboardLayoutModified by viewModel.isDashboardLayoutModified.collectAsState()
+    val haptic = LocalHapticFeedback.current
+    var showTopMenuContextMenu by remember { mutableStateOf(false) }
+    var showDockMenuContextMenu by remember { mutableStateOf(false) }
+    var showDockTabsDialog by remember { mutableStateOf(false) }
+    var showDrawerVisibilityDialog by remember { mutableStateOf(false) }
+    val isDashboardEditMode by viewModel.isDashboardEditMode.collectAsState()
     var isSearchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -250,7 +288,7 @@ fun MeshMainApp(
     }
 
     androidx.activity.compose.PredictiveBackHandler(
-        enabled = drawerState.isOpen || isGiftSendActive || isCalculatorActive || canNavigateBack
+        enabled = !isDashboardEditMode && (drawerState.isOpen || isGiftSendActive || isCalculatorActive || canNavigateBack)
     ) { progressFlow ->
         var startTouchY: Float? = null
         isBackCompleting = false
@@ -356,6 +394,7 @@ fun MeshMainApp(
             DrawerEntry(MainTab.CLASSMATES, "Мой класс", Icons.Rounded.Groups),
             DrawerEntry(MainTab.CIRCLES, "Кружки и секции", Icons.Rounded.Explore),
             DrawerEntry(MainTab.SOFT_SKILLS, "Учебные навыки", Icons.Rounded.Psychology),
+            DrawerEntry(MainTab.WORKBOOK, "Электронная тетрадь", Icons.Rounded.AutoStories),
             DrawerEntry(MainTab.EVENTS_FEED, "Лента событий", Icons.Rounded.Notifications)
         )
     }
@@ -394,7 +433,7 @@ fun MeshMainApp(
             } else if (entry.tab == MainTab.EVENTS_FEED) {
                 eventsFeedPlacement == "DRAWER" && !isGosuslugiProvider
             } else {
-                entry.tab in drawerVisibleTabs && !((entry.tab == MainTab.SOFT_SKILLS || entry.tab == MainTab.CIRCLES) && isGosuslugiProvider)
+                entry.tab in drawerVisibleTabs && !((entry.tab == MainTab.SOFT_SKILLS || entry.tab == MainTab.CIRCLES || entry.tab == MainTab.WORKBOOK) && isGosuslugiProvider)
             }
         }
     }
@@ -901,6 +940,7 @@ fun MeshMainApp(
                                         MainTab.CLASSMATES -> "Мой класс"
                                         MainTab.CIRCLES -> "Кружки и секции"
                                         MainTab.SOFT_SKILLS -> "Учебные навыки"
+                                        MainTab.WORKBOOK -> "Электронная тетрадь"
                                         MainTab.RATING -> "Рейтинг"
                                         MainTab.ATTENDANCE -> "Посещаемость"
                                         MainTab.MEALS -> "Москвёнок"
@@ -919,11 +959,28 @@ fun MeshMainApp(
                             },
                             navigationIcon = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = { coroutineScope.launch { drawerState.open() } },
-                                        modifier = Modifier.onGloballyPositioned { menuTargetRect = it.boundsInRoot() }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .onGloballyPositioned { menuTargetRect = it.boundsInRoot() }
+                                            .combinedClickable(
+                                                onClick = { coroutineScope.launch { drawerState.open() } },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    showTopMenuContextMenu = true
+                                                }
+                                            ),
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Icon(Icons.Rounded.Menu, contentDescription = "Меню")
+                                        ru.mesh.expressive.ui.components.MenuButtonContextMenu(
+                                            expanded = showTopMenuContextMenu,
+                                            onDismiss = { showTopMenuContextMenu = false },
+                                            onOpenDashboardSections = { viewModel.enterDashboardEditMode() },
+                                            onOpenDockSettings = { showDockTabsDialog = true },
+                                            onOpenDrawerSettings = { showDrawerVisibilityDialog = true }
+                                        )
                                     }
                                     if (searchPlacement == "HEADER_LEFT") {
                                         IconButton(
@@ -1058,6 +1115,7 @@ fun MeshMainApp(
                 if (currentTab in dockTabs) {
                     HorizontalPager(
                         state = pagerState,
+                        userScrollEnabled = !isDashboardEditMode,
                         beyondBoundsPageCount = 3,
                         modifier = Modifier.fillMaxSize()
                     ) { page ->
@@ -1075,6 +1133,7 @@ fun MeshMainApp(
                             MainTab.CLASSMATES -> ClassmatesScreen(viewModel = viewModel)
                             MainTab.CIRCLES -> CirclesScreen(viewModel = viewModel)
                             MainTab.SOFT_SKILLS -> SoftSkillsScreen(viewModel = viewModel)
+                            MainTab.WORKBOOK -> WorkbookScreen(viewModel = viewModel)
                             MainTab.RATING -> RatingScreen(viewModel = viewModel)
                             MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
                             MainTab.MEALS -> MealsScreen(viewModel = viewModel)
@@ -1105,12 +1164,17 @@ fun MeshMainApp(
                         label = "SecondaryScreen"
                     ) { tab ->
                         when (tab) {
+                            MainTab.DASHBOARD -> DashboardScreen(
+                                viewModel = viewModel,
+                                onNavigate = { viewModel.selectTab(it) }
+                            )
                             MainTab.EXAMS -> PortfolioScreen(viewModel = viewModel, initialTabIndex = 3)
                             MainTab.PORTFOLIO -> PortfolioScreen(viewModel = viewModel)
                             MainTab.GIFTS -> GiftsScreen(viewModel = viewModel)
                             MainTab.CLASSMATES -> ClassmatesScreen(viewModel = viewModel)
                             MainTab.CIRCLES -> CirclesScreen(viewModel = viewModel)
                             MainTab.SOFT_SKILLS -> SoftSkillsScreen(viewModel = viewModel)
+                            MainTab.WORKBOOK -> WorkbookScreen(viewModel = viewModel)
                             MainTab.RATING -> RatingScreen(viewModel = viewModel)
                             MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
                             MainTab.MEALS -> MealsScreen(viewModel = viewModel)
@@ -1133,7 +1197,7 @@ fun MeshMainApp(
                     }
                 }
 
-                if (currentTab != MainTab.AUTH) {
+                if (currentTab != MainTab.AUTH && !isDashboardEditMode) {
                     val isHaptic = ru.mesh.expressive.ui.components.LocalHapticFeedbackEnabled.current
                     val haptic = LocalHapticFeedback.current
                     val onDockTabSelected: (MainTab) -> Unit = { tab ->
@@ -1233,6 +1297,20 @@ fun MeshMainApp(
                                             isSearchOpen = true
                                         }
                                         "DRAWER" -> coroutineScope.launch { drawerState.open() }
+                                    }
+                                },
+                                onRightActionLongClick = if (effectiveRightAction == "DRAWER") {
+                                    { showDockMenuContextMenu = true }
+                                } else null,
+                                rightActionMenuContent = {
+                                    if (effectiveRightAction == "DRAWER") {
+                                        ru.mesh.expressive.ui.components.MenuButtonContextMenu(
+                                            expanded = showDockMenuContextMenu,
+                                            onDismiss = { showDockMenuContextMenu = false },
+                                            onOpenDashboardSections = { viewModel.enterDashboardEditMode() },
+                                            onOpenDockSettings = { showDockTabsDialog = true },
+                                            onOpenDrawerSettings = { showDrawerVisibilityDialog = true }
+                                        )
                                     }
                                 },
                                 modifier = Modifier.onGloballyPositioned { dockTargetRect = it.boundsInRoot() }
@@ -1394,6 +1472,53 @@ fun MeshMainApp(
                 }
             )
         }
+
+        if (showDockTabsDialog) {
+            val allAvailableTabs = remember(isGosuslugiProvider, isCollegeRegion, cookieSessionLogin) {
+                MainTab.entries.filter {
+                    it != MainTab.AUTH &&
+                        !(it == MainTab.SOFT_SKILLS && isGosuslugiProvider) &&
+                        !(it == MainTab.WORKBOOK && isGosuslugiProvider) &&
+                        !(it == MainTab.MOSKVENOK && !cookieSessionLogin) &&
+                        (isCollegeRegion || (it != MainTab.GRADEBOOK && it != MainTab.STUDENT_CARD))
+                }
+            }
+            ru.mesh.expressive.ui.components.DockTabsEditorDialog(
+                currentTabs = dockTabs,
+                allAvailableTabs = allAvailableTabs,
+                tabLabel = { ru.mesh.expressive.ui.components.mainTabMeta(it).third },
+                tabIcon = { ru.mesh.expressive.ui.components.mainTabMeta(it).first },
+                onSave = { tabs ->
+                    viewModel.setDockTabs(tabs)
+                    showDockTabsDialog = false
+                },
+                onReset = {
+                    viewModel.resetDockTabs()
+                    showDockTabsDialog = false
+                },
+                onDismiss = { showDockTabsDialog = false }
+            )
+        }
+
+        if (showDrawerVisibilityDialog) {
+            val allDrawerTabs = remember(isGosuslugiProvider, isCollegeRegion, cookieSessionLogin) {
+                ru.mesh.expressive.ui.components.buildAllDrawerTabs(
+                    isCollegeRegion = isCollegeRegion,
+                    isGosuslugiProvider = isGosuslugiProvider,
+                    includeMoskvenok = cookieSessionLogin
+                )
+            }
+            ru.mesh.expressive.ui.components.DrawerVisibilityDialog(
+                visibleTabs = drawerVisibleTabs,
+                allDrawerTabs = allDrawerTabs,
+                tabLabel = { ru.mesh.expressive.ui.components.mainTabMeta(it).third },
+                tabIcon = { ru.mesh.expressive.ui.components.mainTabMeta(it).first },
+                onToggleTab = { tab, visible ->
+                    viewModel.toggleDrawerTabVisibility(tab, visible)
+                },
+                onDismiss = { showDrawerVisibilityDialog = false }
+            )
+        }
     }
 }
 
@@ -1408,6 +1533,7 @@ private fun tabTitle(tab: MainTab): String = when (tab) {
     MainTab.CLASSMATES -> "Мой класс"
     MainTab.CIRCLES -> "Кружки и секции"
     MainTab.SOFT_SKILLS -> "Учебные навыки"
+    MainTab.WORKBOOK -> "Электронная тетрадь"
     MainTab.RATING -> "Рейтинг класса"
     MainTab.ATTENDANCE -> "Посещаемость и справки"
     MainTab.MEALS -> "Москвёнок и буфет"
@@ -1440,6 +1566,7 @@ private fun TabScreenContent(
         MainTab.CLASSMATES -> ClassmatesScreen(viewModel = viewModel)
         MainTab.CIRCLES -> CirclesScreen(viewModel = viewModel)
         MainTab.SOFT_SKILLS -> SoftSkillsScreen(viewModel = viewModel)
+        MainTab.WORKBOOK -> WorkbookScreen(viewModel = viewModel)
         MainTab.RATING -> RatingScreen(viewModel = viewModel)
         MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
         MainTab.MEALS -> MealsScreen(viewModel = viewModel)

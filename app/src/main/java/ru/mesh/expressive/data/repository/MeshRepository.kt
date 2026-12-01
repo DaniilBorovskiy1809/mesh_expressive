@@ -826,6 +826,9 @@ class MeshRepository(val sessionManager: SessionManager) {
     private val _softSkillsState = MutableStateFlow(SoftSkillsUiState())
     val softSkillsState: StateFlow<SoftSkillsUiState> = _softSkillsState.asStateFlow()
 
+    private val _workbookState = MutableStateFlow(WorkbookUiState())
+    val workbookState: StateFlow<WorkbookUiState> = _workbookState.asStateFlow()
+
     private val _eventsFeed = MutableStateFlow<List<FeedEventItem>>(emptyList())
     val eventsFeed: StateFlow<List<FeedEventItem>> = _eventsFeed.asStateFlow()
 
@@ -919,10 +922,20 @@ class MeshRepository(val sessionManager: SessionManager) {
         for (l in lessons) {
             val idKey = l.id.trim()
             if (idKey.isNotEmpty() && !idKey.startsWith("ev_") && !seenIds.add(idKey)) {
+                val prevIdx = result.indexOfFirst { it.id.trim() == idKey }
+                if (prevIdx >= 0 && l.isReplaced && !result[prevIdx].isReplaced) {
+                    result[prevIdx] = result[prevIdx].copy(isReplaced = true)
+                }
                 continue
             }
             val slotKey = "${l.startTime.trim()}|${l.endTime.trim()}|${l.subject.trim().lowercase()}|${l.homework.orEmpty().trim()}"
             if (l.startTime.isNotBlank() && !seenSlots.add(slotKey)) {
+                val prevIdx = result.indexOfFirst {
+                    "${it.startTime.trim()}|${it.endTime.trim()}|${it.subject.trim().lowercase()}|${it.homework.orEmpty().trim()}" == slotKey
+                }
+                if (prevIdx >= 0 && l.isReplaced && !result[prevIdx].isReplaced) {
+                    result[prevIdx] = result[prevIdx].copy(isReplaced = true)
+                }
                 continue
             }
             result.add(l)
@@ -1575,6 +1588,90 @@ class MeshRepository(val sessionManager: SessionManager) {
     private val isFetchingRemote = java.util.concurrent.atomic.AtomicBoolean(false)
     private val pendingForceRefresh = java.util.concurrent.atomic.AtomicBoolean(false)
 
+    /**
+     * Лёгкое фоновое обновление только оценок (отдельный поток раз в 2 мин).
+     */
+    suspend fun refreshMarksOnly() = withContext(Dispatchers.IO) {
+        if (isFetchingRemote.get() || !sessionManager.isLoggedIn) return@withContext
+        if (RegionRegistry.currentRegion.isGosuslugiProvider) {
+            fetchGosuslugiRemoteDataInternal()
+            return@withContext
+        }
+
+        val dynamicStudentId = sessionManager.studentId
+        val dynamicProfileId = sessionManager.profileId.toLongOrNull() ?: 0L
+        val rawToken = sessionManager.authToken?.takeIf { it.isNotBlank() } ?: return@withContext
+        val bearerToken = if (rawToken.startsWith("Bearer ")) rawToken else "Bearer $rawToken"
+        if (dynamicStudentId <= 0L) return@withContext
+        runCatching {
+            val marksResp = MeshNetworkClient.familyMobileApi.getSubjectMarksShort(
+                bearerToken,
+                dynamicProfileId,
+                RegionRegistry.currentRegion.mesSubsystem,
+                "diary-mobile",
+                dynamicStudentId,
+                "no-cache"
+            )
+            if (marksResp.isSuccessful && marksResp.body()?.payload != null) {
+                val subjectsList = marksResp.body()!!.payload.orEmpty()
+                val oldMap = _subjectSummaries.value.associateBy { it.subject }
+                val summaries = subjectsList.map { subj ->
+                    val sName = subj.subjectName ?: ""
+                    val sId = subj.subjectId ?: 0L
+                    val rawMarks = subj.marks.orEmpty().ifEmpty { subj.periods.orEmpty().flatMap { it.marks.orEmpty() } }
+                    val mapped = rawMarks.map { m ->
+                        val rawStr = m.value?.trim() ?: ""
+                        val isPt = m.isPoint == true || !m.pointDate.isNullOrBlank() || rawStr.endsWith(".") || rawStr == "."
+                        val cleanStr = rawStr.removeSuffix(".").removeSuffix("*").trim()
+                        val cleanVal = cleanStr.toIntOrNull() ?: 0
+                        val isPtCorrected = rawStr.contains("*") || rawStr.endsWith("*")
+                        MarkItem(
+                            id = m.id?.toString() ?: "",
+                            subject = sName,
+                            subjectId = sId,
+                            value = cleanVal,
+                            rawValue = rawStr,
+                            isPoint = isPt,
+                            pointDate = m.pointDate,
+                            weight = m.weight ?: 1.0,
+                            date = m.date ?: "",
+                            topic = m.controlFormName ?: m.comment ?: "",
+                            isExam = m.isExam == true,
+                            controlFormName = m.controlFormName,
+                            comment = m.comment,
+                            createdAt = m.date,
+                            isPointCorrected = isPtCorrected,
+                            hasCorrection = isPtCorrected
+                        )
+                    }.distinctBy { it.id.ifBlank { "${it.date}_${it.rawValue}_${it.topic}" } }
+                    val prev = oldMap[sName]
+                    val finalMarks = if (mapped.isNotEmpty()) mapped else prev?.marks.orEmpty()
+                    val validMarks = finalMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
+                    val totalWeight = validMarks.sumOf { it.weight }
+                    val avg = if (totalWeight > 0.0) validMarks.sumOf { it.effectiveValue * it.weight } / totalWeight else (subj.average?.replace(",", ".")?.toDoubleOrNull() ?: 0.0)
+                    SubjectSummary(
+                        subject = sName,
+                        averageMark = avg,
+                        marks = finalMarks,
+                        periods = prev?.periods.orEmpty(),
+                        targetMark = prev?.targetMark ?: 4.60,
+                        finalMark = prev?.finalMark
+                    )
+                }
+                if (summaries.isNotEmpty()) {
+                    val oldSummaries = _subjectSummaries.value
+                    _subjectSummaries.value = summaries
+                    sessionManager.cachedSubjectSummaries = summaries
+                    ru.mesh.expressive.MeshApplication.appContext?.let { ctx ->
+                        ru.mesh.expressive.util.MarksNotificationManager.processDiffAndNotify(
+                            ctx, sessionManager, oldSummaries, summaries
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun fetchRemoteData(
         forceRefresh: Boolean = false,
         onCriticalDataReady: (() -> Unit)? = null
@@ -2169,6 +2266,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 ?: lObj.get("lesson_id")?.takeIf { !it.isJsonNull }?.asLong
                             val sId = lObj.get("subject_id")?.takeIf { !it.isJsonNull }?.asLong ?: 0L
                             val hwDesc = extractHomeworkDescriptionFromLessonJson(lObj)
+                            val lReplaced = (lObj.get("replaced")?.takeIf { !it.isJsonNull }?.asBoolean == true) ||
+                                (lObj.get("is_replaced")?.takeIf { !it.isJsonNull }?.asBoolean == true)
                             dayLessons.add(
                                 LessonScheduleItem(
                                     id = lId?.toString() ?: "po_${idx}_$dateKey",
@@ -2182,6 +2281,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                     teacherName = "",
                                     isOngoing = false,
                                     isCanceled = false,
+                                    isReplaced = lReplaced,
                                     homework = hwDesc,
                                     topic = topic
                                 )
@@ -2337,7 +2437,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                             teacherName = if (teacherFormatted.isNotBlank()) teacherFormatted else "Учитель",
                             isOngoing = false,
                             isCanceled = ev.cancelled == true,
-                            isReplaced = ev.replaced == true,
+                            isReplaced = ev.replaced == true || ev.isReplacedField == true || !ev.replacementGroupsIds.isNullOrEmpty(),
                             attendanceStatus = if (ev.isMissedLesson == true) AttendanceType.ABSENT_UNEXCUSED else AttendanceType.PRESENT,
                             mark = markVal,
                             rawMark = rawMarkStr,
@@ -3886,7 +3986,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                     studentId = epguSid,
                                     homeworks = listOf(
                                         ru.mesh.expressive.data.remote.EpguHomeworkCompleteItem(
-                                            homeworkId = id,
+                                            homeworkId = hwItem.homeworkEntryStudentId?.toString() ?: id,
                                             intervalId = intervalId,
                                             completed = hwItem.isDone,
                                             completeDatetime = if (hwItem.isDone) nowIso else null
@@ -3895,25 +3995,37 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 )
                             )
                         }
+                    }.onFailure {
+                        ru.mesh.expressive.util.RegionDiagnosticsLog.log("HOMEWORK", "epgu completeHomework failed: ${it.message}")
                     }
                 }
             }
             return
         }
 
-        val hId = id.toLongOrNull()
+        val hId = targetHw?.homeworkEntryStudentId ?: id.toLongOrNull()
         val token = sessionManager.authToken
         if (hId != null && !token.isNullOrBlank() && targetHw != null) {
             val cleanToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
-            val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
+            val profileId = sessionManager.profileId.toLongOrNull()
+                ?: _studentProfile.value.id.toLongOrNull()?.takeIf { it > 0L }
+                ?: 0L
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    if (targetHw!!.isDone) {
+                    val resp = if (targetHw!!.isDone) {
                         MeshNetworkClient.familyMobileApi.markHomeworkDone(cleanToken, profileId, "familymp", "diary-mobile", hId)
                     } else {
                         MeshNetworkClient.familyMobileApi.markHomeworkUndone(cleanToken, profileId, "familymp", "diary-mobile", hId)
                     }
-                } catch (_: Exception) {}
+                    if (!resp.isSuccessful) {
+                        ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                            "HOMEWORK",
+                            "markHomework(done=${targetHw!!.isDone}, id=$hId, pid=$profileId) -> HTTP ${resp.code()}"
+                        )
+                    }
+                } catch (e: Exception) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log("HOMEWORK", "markHomework error: ${e.message}")
+                }
             }
         }
     }
@@ -4873,13 +4985,37 @@ class MeshRepository(val sessionManager: SessionManager) {
                     }
                 }
 
+                val mappedStudentWork = b.studentWork?.let { sw ->
+                    val swId = sw.studentWorkId ?: sw.id ?: 0L
+                    if (swId > 0L) lessonWorkIdCache[lessonId] = swId
+                    val mappedFiles = sw.files.orEmpty().mapIndexed { fIdx, f ->
+                        val ext = f.type?.trim()?.lowercase()?.ifBlank { "jpg" } ?: "jpg"
+                        val ord = f.ordinal ?: (fIdx + 1)
+                        StudentWorkAttachmentInfo(
+                            id = f.fileUuid?.takeIf { it.isNotBlank() } ?: f.id.orEmpty(),
+                            fileName = f.fileName?.takeIf { it.isNotBlank() } ?: "Файл $ord.$ext",
+                            fileUrl = f.fileUrl.orEmpty(),
+                            extension = ext,
+                            ordinal = ord,
+                            size = f.size ?: 0L,
+                            uploadedBy = f.uploadedBy ?: "student"
+                        )
+                    }.sortedBy { it.ordinal }
+                    StudentWorkInfo(
+                        studentWorkId = swId,
+                        variant = sw.variant,
+                        files = mappedFiles
+                    )
+                }
+
                 return@withContext LessonScheduleItem(
                     id = b.id?.toString() ?: lessonId.toString(),
                     subject = b.subjectName.orEmpty(),
                     subjectId = b.subjectId ?: 0L,
-                    lessonNumber = 1,
-                    startTime = "",
-                    endTime = "",
+                    date = cachedLesson?.date.orEmpty(),
+                    lessonNumber = cachedLesson?.lessonNumber ?: 1,
+                    startTime = cachedLesson?.startTime.orEmpty(),
+                    endTime = cachedLesson?.endTime.orEmpty(),
                     room = roomStr,
                     locationInfo = locationInfoStr,
                     teacherName = teacherName.ifBlank { "Учитель" },
@@ -4901,7 +5037,10 @@ class MeshRepository(val sessionManager: SessionManager) {
                     lessonFormName = b.lessonTypeNsi?.name,
                     testMaterials = testMaterials,
                     fileMaterials = fileMaterials,
-                    materialsCount = fileMaterials.size + testMaterials.size
+                    materialsCount = fileMaterials.size + testMaterials.size,
+                    beginUtcMs = b.beginUtc?.takeIf { it > 0L }?.let { it * 1000L },
+                    endUtcMs = b.endUtc?.takeIf { it > 0L }?.let { it * 1000L },
+                    studentWork = mappedStudentWork
                 )
             }
         } catch (_: Exception) {}
@@ -5597,14 +5736,10 @@ class MeshRepository(val sessionManager: SessionManager) {
             val schoolRegionActive = activeStudent.regionActive == true
             val collegeRegionActive = activeStudent.collegeRegionActive == true
             if (!schoolRegionActive && !collegeRegionActive) {
-                val inactiveCode = activeStudent.region?.takeIf { it.isNotBlank() }
-                    ?: ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.rgn.toString()
                 ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                     "EPGU_SYNC",
-                    "Region inactive for student=$studentId: region=${activeStudent.region}, regionActive=${activeStudent.regionActive}, collegeRegionActive=${activeStudent.collegeRegionActive}"
+                    "Region flag inactive for student=$studentId: region=${activeStudent.region}, regionActive=${activeStudent.regionActive}, collegeRegionActive=${activeStudent.collegeRegionActive}; continuing anyway"
                 )
-                _epguSyncError.value = "Регион $inactiveCode временно неактивен или не подключён к ЕПГУ (201)"
-                return@withContext
             }
 
             var isCollege = !schoolRegionActive && collegeRegionActive
@@ -5634,17 +5769,16 @@ class MeshRepository(val sessionManager: SessionManager) {
                         isCollege = true
                         mdmId = collegeWelcome.mdmId
                     } else {
-                        _epguSyncError.value = "Регион $regionCode: сведения об обучении не найдены (${collegeWelcome.httpCode})"
-                        return@withContext
+                        ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                            "EPGU_SYNC",
+                            "welcome fallback college failed (${collegeWelcome.httpCode}), trying datamart anyway"
+                        )
                     }
                 } else if (welcomeResult.httpCode != 200) {
-                    _epguSyncError.value = when (welcomeResult.httpCode) {
-                        201 -> "Регион $regionCode временно неактивен на ЕПГУ (201)"
-                        202 -> "Региональный дневник ($regionCode) не ответил вовремя (202)"
-                        404 -> "Регион $regionCode: ученик не найден в системе (404)"
-                        else -> "Ошибка витрины региона $regionCode (HTTP ${welcomeResult.httpCode})"
-                    }
-                    return@withContext
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "EPGU_SYNC",
+                        "welcome returned HTTP ${welcomeResult.httpCode} for region=$regionCode, trying datamart anyway"
+                    )
                 }
             }
 
@@ -5726,6 +5860,7 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
 
             val dmList = mutableListOf<ru.mesh.expressive.data.remote.EpguDatamartResponse>()
+            var lastCoreError: String? = null
             for (chunk in coreRequests.chunked(25)) {
                 val dmResp = fetchDatamartChunkWithPolling(chunk)
                 if (!dmResp.isSuccessful) {
@@ -5737,22 +5872,20 @@ class MeshRepository(val sessionManager: SessionManager) {
                         notifyUnauthorized()
                         return@withContext
                     }
-                    if (dmList.isEmpty()) {
-                        _epguSyncError.value = "Ошибка витрины данных ЕПГУ: HTTP ${dmResp.code()}"
-                        return@withContext
-                    }
+                    lastCoreError = "Ошибка витрины данных ЕПГУ: HTTP ${dmResp.code()}"
                 } else if (dmResp.code() == 202) {
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                         "EPGU_SYNC",
                         "fetchDatamart core polling timed out on HTTP 202 for chunk(${chunk.size})"
                     )
-                    if (dmList.isEmpty()) {
-                        _epguSyncError.value = "Витрина данных ЕПГУ не ответила вовремя (202)"
-                        return@withContext
-                    }
+                    lastCoreError = "Витрина данных ЕПГУ не ответила вовремя (202)"
                 } else {
                     dmList.addAll(dmResp.body().orEmpty())
                 }
+            }
+            if (dmList.isEmpty() && lastCoreError != null) {
+                _epguSyncError.value = lastCoreError
+                return@withContext
             }
 
             for (chunk in optionalRequests.chunked(25)) {
@@ -6063,7 +6196,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                         teacherName = if (teacherFormatted.isNotBlank()) teacherFormatted else "Учитель",
                         isOngoing = false,
                         isCanceled = ev.cancelled == true,
-                        isReplaced = ev.replaced == true,
+                        isReplaced = ev.replaced == true || ev.isReplacedField == true || !ev.replacementGroupsIds.isNullOrEmpty(),
                         attendanceStatus = if (ev.isMissedLesson == true) AttendanceType.ABSENT_UNEXCUSED else AttendanceType.PRESENT,
                         mark = markVal,
                         rawMark = rawMarkStr,
@@ -6205,6 +6338,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         _corePeriods.value = emptyList()
         _epguRegions.value = emptyList()
         _epguSyncError.value = null
+        _workbookState.value = WorkbookUiState()
         _cachedLessonRanksMap.clear()
         loadDemoData()
     }
@@ -6510,9 +6644,14 @@ class MeshRepository(val sessionManager: SessionManager) {
         lessonScheduleItemId: Long,
         fileName: String,
         bytes: ByteArray,
-        mimeType: String = "image/jpeg"
+        mimeType: String = "image/jpeg",
+        variant: Int? = 1,
+        orderNumber: Int = 1
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
+            if (bytes.size > WorkbookTimeUtils.MAX_FILE_SIZE_BYTES) {
+                return@withContext Result.failure(IllegalStateException("Размер файла превышает 5 МБ"))
+            }
             val token = sessionManager.authToken
                 ?: return@withContext Result.failure(IllegalStateException("Не выполнена авторизация"))
             val studentId = sessionManager.studentId
@@ -6522,14 +6661,15 @@ class MeshRepository(val sessionManager: SessionManager) {
 
             var workId = lessonWorkIdCache[lessonScheduleItemId]
             if (workId == null) {
-                val createJson = gson.toJson(
-                    mapOf(
-                        "lesson_schedule_item_id" to lessonScheduleItemId,
-                        "student_profile_id" to studentId,
-                        "work_type" to "INDEPENDENT_WORK",
-                        "variant" to 1
-                    )
+                val createPayload = mutableMapOf<String, Any>(
+                    "lesson_schedule_item_id" to lessonScheduleItemId,
+                    "student_profile_id" to studentId,
+                    "work_type" to "INDEPENDENT_WORK"
                 )
+                if (variant != null && variant > 0) {
+                    createPayload["variant"] = variant
+                }
+                val createJson = gson.toJson(createPayload)
                 val activeRegion = RegionRegistry.currentRegion
                 val baseSchoolUrl = activeRegion.apiSchoolUrl.trimEnd('/')
                 val ejPrefix = activeRegion.ejApiPrefix
@@ -6615,7 +6755,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                         mapOf(
                             "file_uuid" to fileUuid,
                             "file_name" to fileName,
-                            "order_number" to 1,
+                            "order_number" to orderNumber.coerceAtLeast(1),
                             "size" to bytes.size,
                             "extension" to ext
                         )
@@ -7735,6 +7875,439 @@ class MeshRepository(val sessionManager: SessionManager) {
                 actionMessage = "Ошибка: ${e.localizedMessage ?: e.javaClass.simpleName}"
             )
             false
+        }
+    }
+
+    // ======================== Электронная тетрадь ========================
+
+    private data class WorkbookRequestContext(
+        val bearer: String,
+        val personId: String,
+        val subsystem: String,
+        val roleId: String,
+        val isCollege: Boolean
+    )
+
+    private fun resolveWorkbookContext(): WorkbookRequestContext? {
+        val token = sessionManager.authToken?.takeIf { it.isNotBlank() } ?: return null
+        val bearer = if (token.startsWith("Bearer ")) token else "Bearer $token"
+        val personId = _studentProfile.value.contingentGuid
+            .ifBlank { sessionManager.cachedProfile?.contingentGuid.orEmpty() }
+            .trim()
+        if (personId.isBlank()) return null
+        val region = RegionRegistry.currentRegion
+        val roleId = if (region.isCollege) {
+            RegionRegistry.collegeRoleId
+        } else {
+            if (RegionRegistry.collegeRoleId == "2") "2" else "1"
+        }
+        return WorkbookRequestContext(
+            bearer = bearer,
+            personId = personId,
+            subsystem = region.mesSubsystem,
+            roleId = roleId,
+            isCollege = region.isCollege
+        )
+    }
+
+    suspend fun fetchWorkbookOverview(forceRefresh: Boolean = false) = withContext(Dispatchers.IO) {
+        if (RegionRegistry.currentRegion.isGosuslugiProvider) {
+            _workbookState.value = WorkbookUiState(isUnsupportedRegion = true)
+            return@withContext
+        }
+        val current = _workbookState.value
+        if (!forceRefresh && current.subjects.isNotEmpty() && current.periods.isNotEmpty()) {
+            refreshActiveWorkbookLessons()
+            return@withContext
+        }
+        val ctx = resolveWorkbookContext()
+        if (ctx == null) {
+            _workbookState.value = current.copy(
+                isLoading = false,
+                error = "Профиль или токен авторизации не найден"
+            )
+            return@withContext
+        }
+
+        _workbookState.value = current.copy(
+            isLoading = true,
+            isUnsupportedRegion = false,
+            error = null
+        )
+
+        try {
+            val api = ru.mesh.expressive.data.remote.MeshExtendedNetworkClient.workbookApi
+            coroutineScope {
+                val periodsDeferred = async {
+                    runCatching { api.getPeriods(ctx.bearer, ctx.subsystem, ctx.roleId) }.getOrNull()
+                }
+                val subjectsDeferred = async {
+                    runCatching {
+                        if (ctx.isCollege) {
+                            api.getSubjectsCollege(ctx.bearer, ctx.subsystem, ctx.roleId, ctx.personId)
+                        } else {
+                            api.getSubjects(ctx.bearer, ctx.subsystem, ctx.roleId, ctx.personId)
+                        }
+                    }.getOrNull()
+                }
+                val latestDeferred = async {
+                    runCatching { api.getLatestWorks(ctx.bearer, ctx.subsystem, ctx.roleId, ctx.personId) }.getOrNull()
+                }
+
+                val periodsResp = periodsDeferred.await()
+                val subjectsResp = subjectsDeferred.await()
+                val latestResp = latestDeferred.await()
+
+                val periods = if (periodsResp?.isSuccessful == true) {
+                    WorkbookDataMapper.mapPeriods(periodsResp.body())
+                } else {
+                    current.periods
+                }
+                val subjects = if (subjectsResp?.isSuccessful == true) {
+                    WorkbookDataMapper.mapSubjects(subjectsResp.body())
+                } else {
+                    current.subjects
+                }
+                val latest = if (latestResp?.isSuccessful == true) {
+                    WorkbookDataMapper.mapLatestWorks(latestResp.body())
+                } else {
+                    current.latestWorks
+                }
+
+                val allFailed = periodsResp?.isSuccessful != true &&
+                    subjectsResp?.isSuccessful != true &&
+                    latestResp?.isSuccessful != true
+                val firstCode = periodsResp?.code() ?: subjectsResp?.code() ?: latestResp?.code()
+
+                _workbookState.value = _workbookState.value.copy(
+                    isLoading = false,
+                    periods = periods,
+                    subjects = subjects,
+                    latestWorks = latest,
+                    error = if (allFailed) "Не удалось загрузить электронную тетрадь (HTTP ${firstCode ?: "network"})" else null
+                )
+            }
+            refreshActiveWorkbookLessons()
+        } catch (e: Exception) {
+            _workbookState.value = _workbookState.value.copy(
+                isLoading = false,
+                error = "Ошибка загрузки электронной тетради: ${e.localizedMessage ?: e.javaClass.simpleName}"
+            )
+        }
+    }
+
+    suspend fun fetchWorkbookSubjectWorks(
+        subjectId: Long,
+        startDate: String,
+        endDate: String
+    ): List<WorkbookSubjectWorkItem> = withContext(Dispatchers.IO) {
+        if (RegionRegistry.currentRegion.isGosuslugiProvider) return@withContext emptyList()
+        val ctx = resolveWorkbookContext() ?: run {
+            _workbookState.value = _workbookState.value.copy(
+                isLoadingWorks = false,
+                error = "Профиль или токен авторизации не найден"
+            )
+            return@withContext emptyList()
+        }
+
+        _workbookState.value = _workbookState.value.copy(isLoadingWorks = true, error = null)
+        try {
+            val resp = ru.mesh.expressive.data.remote.MeshExtendedNetworkClient.workbookApi.getSubjectWorks(
+                token = ctx.bearer,
+                subsystem = ctx.subsystem,
+                roleId = ctx.roleId,
+                subjectId = subjectId,
+                personId = ctx.personId,
+                startDate = startDate,
+                endDate = endDate
+            )
+            if (resp.isSuccessful) {
+                val mapped = WorkbookDataMapper.mapSubjectWorks(resp.body())
+                _workbookState.value = _workbookState.value.copy(
+                    isLoadingWorks = false,
+                    subjectWorks = mapped
+                )
+                mapped
+            } else {
+                _workbookState.value = _workbookState.value.copy(
+                    isLoadingWorks = false,
+                    subjectWorks = emptyList(),
+                    error = "Не удалось загрузить работы (HTTP ${resp.code()})"
+                )
+                emptyList()
+            }
+        } catch (e: Exception) {
+            _workbookState.value = _workbookState.value.copy(
+                isLoadingWorks = false,
+                error = "Ошибка загрузки работ: ${e.localizedMessage ?: e.javaClass.simpleName}"
+            )
+            emptyList()
+        }
+    }
+
+    suspend fun fetchWorkbookWorkDetail(
+        lessonScheduleItemId: Long,
+        workType: WorkbookWorkType
+    ): WorkbookWorkDetail? = withContext(Dispatchers.IO) {
+        if (RegionRegistry.currentRegion.isGosuslugiProvider) return@withContext null
+        val ctx = resolveWorkbookContext() ?: run {
+            _workbookState.value = _workbookState.value.copy(
+                isLoadingDetail = false,
+                error = "Профиль или токен авторизации не найден"
+            )
+            return@withContext null
+        }
+
+        _workbookState.value = _workbookState.value.copy(
+            isLoadingDetail = true,
+            isWorkNotFound = false,
+            error = null
+        )
+        try {
+            val resp = ru.mesh.expressive.data.remote.MeshExtendedNetworkClient.workbookApi.getWorkDetail(
+                token = ctx.bearer,
+                subsystem = ctx.subsystem,
+                roleId = ctx.roleId,
+                personId = ctx.personId,
+                workType = workType.apiValue,
+                lessonScheduleItemId = lessonScheduleItemId
+            )
+            when {
+                resp.isSuccessful && resp.body() != null -> {
+                    val detail = WorkbookDataMapper.mapWorkDetail(resp.body()!!)
+                    _workbookState.value = _workbookState.value.copy(
+                        isLoadingDetail = false,
+                        selectedWorkDetail = detail,
+                        isWorkNotFound = false
+                    )
+                    detail
+                }
+                resp.code() == 404 -> {
+                    _workbookState.value = _workbookState.value.copy(
+                        isLoadingDetail = false,
+                        selectedWorkDetail = null,
+                        isWorkNotFound = true
+                    )
+                    null
+                }
+                else -> {
+                    _workbookState.value = _workbookState.value.copy(
+                        isLoadingDetail = false,
+                        error = "Не удалось загрузить работу (HTTP ${resp.code()})"
+                    )
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            _workbookState.value = _workbookState.value.copy(
+                isLoadingDetail = false,
+                error = "Ошибка загрузки работы: ${e.localizedMessage ?: e.javaClass.simpleName}"
+            )
+            null
+        }
+    }
+
+    fun clearWorkbookDetail() {
+        _workbookState.value = _workbookState.value.copy(
+            selectedWorkDetail = null,
+            isWorkNotFound = false,
+            error = null
+        )
+    }
+
+    fun clearWorkbookUploadError() {
+        _workbookState.value = _workbookState.value.copy(uploadError = null)
+    }
+
+    fun reportWorkbookUploadError(message: String) {
+        _workbookState.value = _workbookState.value.copy(uploadError = message)
+    }
+
+    suspend fun refreshActiveWorkbookLessons(nowMs: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
+        if (RegionRegistry.currentRegion.isGosuslugiProvider) return@withContext
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMs))
+        val todayLessons = _weekSchedule.value[todayStr]
+            ?.takeIf { it.isNotEmpty() }
+            ?: _scheduleToday.value
+        val candidateLessons = WorkbookTimeUtils.selectActiveLessons(todayLessons, nowMs)
+        if (candidateLessons.isEmpty()) {
+            _workbookState.value = _workbookState.value.copy(
+                isLoadingActiveLessons = false,
+                activeLessons = emptyList()
+            )
+            return@withContext
+        }
+
+        _workbookState.value = _workbookState.value.copy(isLoadingActiveLessons = true)
+        val existingById = _workbookState.value.activeLessons.associateBy { it.lessonScheduleItemId }
+        val enriched = coroutineScope {
+            candidateLessons.map { base ->
+                async {
+                    val details = runCatching { fetchLessonDetails(base.lessonScheduleItemId) }.getOrNull()
+                    val sw = details?.studentWork
+                    val prev = existingById[base.lessonScheduleItemId]
+                    val beginMs = details?.beginUtcMs ?: base.beginMs
+                    val endMs = details?.endUtcMs ?: base.endMs
+                    base.copy(
+                        beginMs = beginMs,
+                        endMs = endMs,
+                        deadlineMs = endMs + WorkbookTimeUtils.ACTIVE_EDIT_AFTER_LESSON_END_MS,
+                        room = details?.room?.takeIf { it.isNotBlank() } ?: base.room,
+                        teacherName = details?.teacherName?.takeIf { it.isNotBlank() } ?: base.teacherName,
+                        studentWorkId = sw?.studentWorkId?.takeIf { it > 0L } ?: prev?.studentWorkId,
+                        variant = sw?.variant ?: prev?.variant,
+                        files = sw?.files ?: prev?.files.orEmpty()
+                    )
+                }
+            }.map { it.await() }
+        }.filter { nowMs >= it.beginMs && nowMs < it.deadlineMs }
+
+        _workbookState.value = _workbookState.value.copy(
+            isLoadingActiveLessons = false,
+            activeLessons = enriched
+        )
+    }
+
+    suspend fun uploadWorkbookPhoto(
+        lessonScheduleItemId: Long,
+        fileName: String,
+        bytes: ByteArray,
+        mimeType: String = "image/jpeg",
+        variant: Int? = null
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val existingLesson = _workbookState.value.activeLessons.firstOrNull { it.lessonScheduleItemId == lessonScheduleItemId }
+        val existingFiles = existingLesson?.files.orEmpty()
+        if (existingFiles.size >= WorkbookTimeUtils.MAX_IMAGES_AMOUNT) {
+            val err = "Можно прикрепить не более ${WorkbookTimeUtils.MAX_IMAGES_AMOUNT} файлов"
+            _workbookState.value = _workbookState.value.copy(uploadError = err)
+            return@withContext Result.failure(IllegalStateException(err))
+        }
+        val effectiveVariant = variant ?: existingLesson?.variant
+        val nextOrder = (existingFiles.maxOfOrNull { it.ordinal } ?: 0) + 1
+        existingLesson?.studentWorkId?.takeIf { it > 0L }?.let { lessonWorkIdCache[lessonScheduleItemId] = it }
+
+        _workbookState.value = _workbookState.value.copy(
+            uploadingLessonId = lessonScheduleItemId,
+            uploadError = null
+        )
+        val res = uploadStudentWorkPhoto(
+            lessonScheduleItemId = lessonScheduleItemId,
+            fileName = fileName,
+            bytes = bytes,
+            mimeType = mimeType,
+            variant = effectiveVariant,
+            orderNumber = nextOrder
+        )
+        res.onSuccess {
+            refreshActiveWorkbookLessons()
+            _workbookState.value = _workbookState.value.copy(uploadingLessonId = null)
+        }.onFailure { err ->
+            _workbookState.value = _workbookState.value.copy(
+                uploadingLessonId = null,
+                uploadError = err.localizedMessage ?: "Ошибка загрузки файла"
+            )
+        }
+        res
+    }
+
+    suspend fun updateWorkbookVariant(
+        lessonScheduleItemId: Long,
+        studentWorkId: Long?,
+        variant: Int?
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        _workbookState.value = _workbookState.value.copy(
+            activeLessons = _workbookState.value.activeLessons.map { item ->
+                if (item.lessonScheduleItemId == lessonScheduleItemId) item.copy(variant = variant) else item
+            },
+            uploadError = null
+        )
+        if (studentWorkId == null || studentWorkId <= 0L) {
+            return@withContext Result.success(Unit)
+        }
+        val token = sessionManager.authToken
+            ?: return@withContext Result.failure(IllegalStateException("Не выполнена авторизация"))
+        val bearer = if (token.startsWith("Bearer ")) token else "Bearer $token"
+        val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
+        return@withContext try {
+            val resp = ru.mesh.expressive.data.remote.MeshExtendedNetworkClient.studentWorkApi.updateStudentWorkVariant(
+                token = bearer,
+                profileId = profileId,
+                subsystem = RegionRegistry.currentRegion.mesSubsystem,
+                studentWorkId = studentWorkId,
+                body = ru.mesh.expressive.data.remote.StudentWorkVariantRequest(variant = variant)
+            )
+            if (resp.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                val err = "Не удалось обновить вариант (HTTP ${resp.code()})"
+                _workbookState.value = _workbookState.value.copy(uploadError = err)
+                Result.failure(IllegalStateException(err))
+            }
+        } catch (e: Exception) {
+            val err = e.localizedMessage ?: "Ошибка обновления варианта"
+            _workbookState.value = _workbookState.value.copy(uploadError = err)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteWorkbookFile(
+        lessonScheduleItemId: Long,
+        studentWorkId: Long,
+        fileUuid: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (studentWorkId <= 0L || fileUuid.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Некорректный файл или работа"))
+        }
+        val token = sessionManager.authToken
+            ?: return@withContext Result.failure(IllegalStateException("Не выполнена авторизация"))
+        val bearer = if (token.startsWith("Bearer ")) token else "Bearer $token"
+        val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
+
+        _workbookState.value = _workbookState.value.copy(
+            uploadingLessonId = lessonScheduleItemId,
+            uploadError = null
+        )
+        return@withContext try {
+            val resp = ru.mesh.expressive.data.remote.MeshExtendedNetworkClient.studentWorkApi.attachStudentWorkFiles(
+                token = bearer,
+                profileId = profileId,
+                subsystem = RegionRegistry.currentRegion.mesSubsystem,
+                studentWorkId = studentWorkId,
+                body = ru.mesh.expressive.data.remote.StudentWorkFilesAttachRequest(
+                    files = listOf(
+                        ru.mesh.expressive.data.remote.StudentWorkFileItem(
+                            fileUuid = fileUuid,
+                            deleted = true
+                        )
+                    )
+                )
+            )
+            if (resp.isSuccessful) {
+                _workbookState.value = _workbookState.value.copy(
+                    uploadingLessonId = null,
+                    activeLessons = _workbookState.value.activeLessons.map { item ->
+                        if (item.lessonScheduleItemId == lessonScheduleItemId) {
+                            item.copy(files = item.files.filterNot { it.id == fileUuid })
+                        } else item
+                    }
+                )
+                refreshActiveWorkbookLessons()
+                Result.success(Unit)
+            } else {
+                val err = "Не удалось удалить файл (HTTP ${resp.code()})"
+                _workbookState.value = _workbookState.value.copy(
+                    uploadingLessonId = null,
+                    uploadError = err
+                )
+                Result.failure(IllegalStateException(err))
+            }
+        } catch (e: Exception) {
+            val err = e.localizedMessage ?: "Ошибка удаления файла"
+            _workbookState.value = _workbookState.value.copy(
+                uploadingLessonId = null,
+                uploadError = err
+            )
+            Result.failure(e)
         }
     }
 }

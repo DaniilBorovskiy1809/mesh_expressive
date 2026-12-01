@@ -518,7 +518,7 @@ fun SettingsScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsSectionHeader("Навигация и экран запуска")
-                ExpressiveSegmentedCard(index = 0, count = 4, highlighted = highlightedSettingKey == "cfg_dock") {
+                ExpressiveSegmentedCard(index = 0, count = 5, highlighted = highlightedSettingKey == "cfg_dock") {
                     DockStylePickerCard(
                         dockStyle = dockStyle,
                         rightAction = dockRightAction,
@@ -528,7 +528,7 @@ fun SettingsScreen(
                         onSelectSearchPlacement = { viewModel.setSearchPlacement(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 1, count = 4) {
+                ExpressiveSegmentedCard(index = 1, count = 5) {
                     SettingsActionRow(
                         icon = Icons.Rounded.ViewWeek,
                         title = "Вкладки нижней панели",
@@ -536,7 +536,7 @@ fun SettingsScreen(
                         onClick = { showDockTabsDialog = true }
                     )
                 }
-                ExpressiveSegmentedCard(index = 2, count = 4, highlighted = highlightedSettingKey == "cfg_drawer") {
+                ExpressiveSegmentedCard(index = 2, count = 5, highlighted = highlightedSettingKey == "cfg_drawer") {
                     SettingsActionRow(
                         icon = Icons.AutoMirrored.Rounded.MenuOpen,
                         title = "Разделы бокового меню",
@@ -544,7 +544,15 @@ fun SettingsScreen(
                         onClick = { showDrawerVisibilityDialog = true }
                     )
                 }
-                ExpressiveSegmentedCard(index = 3, count = 4) {
+                ExpressiveSegmentedCard(index = 3, count = 5) {
+                    SettingsActionRow(
+                        icon = Icons.Rounded.DashboardCustomize,
+                        title = "Редактор главной",
+                        subtitle = "Порядок блоков, удаление и лента последних оценок",
+                        onClick = { viewModel.enterDashboardEditMode() }
+                    )
+                }
+                ExpressiveSegmentedCard(index = 4, count = 5) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SettingsIconBadge(icon = Icons.Rounded.Home)
                         Spacer(modifier = Modifier.width(14.dp))
@@ -938,12 +946,17 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             SettingsIconBadge(icon = Icons.Rounded.Sync)
                             Spacer(modifier = Modifier.width(14.dp))
                             Column {
                                 Text("Период авто-обновления", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                Text("Интервал актуализации данных", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Оценки: 2 мин • Остальное: $autoRefreshMinutes мин", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
 
@@ -955,7 +968,9 @@ fun SettingsScreen(
                                 text = "$autoRefreshMinutes мин",
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -1199,6 +1214,7 @@ fun SettingsScreen(
                 it != MainTab.AUTH &&
                     !(it == MainTab.SOFT_SKILLS && isGosuslugiProvider) &&
                     !(it == MainTab.MOSKVENOK && !cookieSessionLogin) &&
+                    !(it == MainTab.WORKBOOK && isGosuslugiProvider) &&
                     (isCollegeRegion || (it != MainTab.GRADEBOOK && it != MainTab.STUDENT_CARD))
             }
         }
@@ -1222,21 +1238,11 @@ fun SettingsScreen(
     if (showDrawerVisibilityDialog) {
         val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
         val allDrawerTabs = remember(isGosuslugiProvider, isCollegeRegion, cookieSessionLogin) {
-            buildList {
-                if (isCollegeRegion) {
-                    add(MainTab.STUDENT_CARD)
-                    add(MainTab.GRADEBOOK)
-                }
-                add(MainTab.MEALS)
-                if (cookieSessionLogin) add(MainTab.MOSKVENOK)
-                add(MainTab.ATTENDANCE)
-                add(MainTab.CLASSMATES)
-                if (!isGosuslugiProvider) add(MainTab.SOFT_SKILLS)
-                add(MainTab.PORTFOLIO)
-                add(MainTab.GIFTS)
-                add(MainTab.RATING)
-                add(MainTab.SETTINGS)
-            }
+            buildAllDrawerTabs(
+                isCollegeRegion = isCollegeRegion,
+                isGosuslugiProvider = isGosuslugiProvider,
+                includeMoskvenok = cookieSessionLogin
+            )
         }
         DrawerVisibilityDialog(
             visibleTabs = drawerVisibleTabs,

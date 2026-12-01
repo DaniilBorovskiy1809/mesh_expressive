@@ -28,11 +28,59 @@ import java.util.*
 @Composable
 fun VacationsCard(
     viewModel: MeshMainViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showPlaceholderWhenEmpty: Boolean = false
 ) {
     val upcomingVacation by viewModel.upcomingVacation.collectAsState()
     val allVacations by viewModel.vacationPeriods.collectAsState()
     var showAllVacationsSheet by remember { mutableStateOf(false) }
+
+    if (upcomingVacation == null && allVacations.isEmpty() && showPlaceholderWhenEmpty) {
+        Card(
+            modifier = modifier.fillMaxWidth(),
+            shape = ExpressiveCardShape,
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+            )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.WbSunny,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = "Каникулы",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Text(
+                        text = "Расписание каникул появится после синхронизации",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                    )
+                }
+            }
+        }
+        return
+    }
 
     if (upcomingVacation != null || allVacations.isNotEmpty()) {
         Card(
@@ -57,7 +105,12 @@ fun VacationsCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(
+                        start = 16.dp,
+                        top = 16.dp,
+                        bottom = 16.dp,
+                        end = if (showPlaceholderWhenEmpty) 48.dp else 16.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -233,7 +286,7 @@ fun VacationsBottomSheet(
                         modifier = Modifier.fillMaxWidth(),
                         shape = expressiveSheetSegmentShape(idx, vacations.size),
                         color = if (vac.isCurrent)
-                            MaterialTheme.colorScheme.primaryContainer
+                            MaterialTheme.colorScheme.surfaceContainerHighest
                         else
                             MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
@@ -249,13 +302,13 @@ fun VacationsBottomSheet(
                                     text = vac.title,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (vac.isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = formatVacationDates(vac.startDate, vac.endDate),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (vac.isCurrent) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 

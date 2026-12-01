@@ -8,6 +8,11 @@ import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.*
 import ru.mesh.expressive.data.model.CorePeriodsScheduleWrapperDTO
+import ru.mesh.expressive.data.model.WorkbookLatestWorkDto
+import ru.mesh.expressive.data.model.WorkbookPeriodDto
+import ru.mesh.expressive.data.model.WorkbookSubjectDto
+import ru.mesh.expressive.data.model.WorkbookSubjectWorkDto
+import ru.mesh.expressive.data.model.WorkbookWorkDetailDto
 
 // ======================== Колледж МЭШ (СПО) DTOs ========================
 
@@ -543,6 +548,60 @@ interface MeshMessagesAndKnowledgeApi {
     ): Response<Unit>
 }
 
+interface MeshWorkbookApi {
+    @GET("api/ej/workbook/v1/workBook/latest")
+    suspend fun getLatestWorks(
+        @Header("Authorization") token: String,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("x-mes-roleid") roleId: String? = null,
+        @Query("personId") personId: String
+    ): Response<List<WorkbookLatestWorkDto>>
+
+    @GET("api/ej/workbook/v1/workBook/periods")
+    suspend fun getPeriods(
+        @Header("Authorization") token: String,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("x-mes-roleid") roleId: String? = null
+    ): Response<List<WorkbookPeriodDto>>
+
+    @GET("api/ej/workbook/v1/workBook/subjects/all")
+    suspend fun getSubjects(
+        @Header("Authorization") token: String,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("x-mes-roleid") roleId: String? = null,
+        @Query("personId") personId: String
+    ): Response<List<WorkbookSubjectDto>>
+
+    @GET("api/ej/workbook/v1/workbook/subjects/all")
+    suspend fun getSubjectsCollege(
+        @Header("Authorization") token: String,
+        @Header("X-Mes-Subsystem") subsystem: String = "familypom",
+        @Header("x-mes-roleid") roleId: String? = null,
+        @Query("personId") personId: String
+    ): Response<List<WorkbookSubjectDto>>
+
+    @GET("api/ej/workbook/v1/workBook/subjects/{subject_id}")
+    suspend fun getSubjectWorks(
+        @Header("Authorization") token: String,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("x-mes-roleid") roleId: String? = null,
+        @Path("subject_id") subjectId: Long,
+        @Query("personId") personId: String,
+        @Query("startDate") startDate: String,
+        @Query("endDate") endDate: String
+    ): Response<List<WorkbookSubjectWorkDto>>
+
+    @GET("api/ej/workbook/v1/workBook/work")
+    suspend fun getWorkDetail(
+        @Header("Authorization") token: String,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("x-mes-roleid") roleId: String? = null,
+        @Query("personId") personId: String,
+        @Query("workType") workType: String,
+        @Query("lessonScheduleItemId") lessonScheduleItemId: Long
+    ): Response<WorkbookWorkDetailDto>
+}
+
 object MeshExtendedNetworkClient {
     val collegeIsppApi: MeshCollegeIsppApi by lazy {
         MeshNetworkClient.createSchoolService(MeshCollegeIsppApi::class.java)
@@ -562,5 +621,9 @@ object MeshExtendedNetworkClient {
 
     val messagesAndKnowledgeApi: MeshMessagesAndKnowledgeApi by lazy {
         MeshNetworkClient.createSchoolService(MeshMessagesAndKnowledgeApi::class.java)
+    }
+
+    val workbookApi: MeshWorkbookApi by lazy {
+        MeshNetworkClient.createSchoolService(MeshWorkbookApi::class.java)
     }
 }

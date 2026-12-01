@@ -20,7 +20,7 @@ object FakeCameraJpegGenerator {
 
     fun createBrokenCameraJpegUri(context: Context): Uri {
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val file = File(context.cacheDir, "IMG_${timestamp}_broken.jpg")
+        val file = File(context.cacheDir, "IMG_${timestamp}.jpg")
         val bytes = buildBrokenJpegBytes()
         file.writeBytes(bytes)
         android.util.Log.d("MeshWorkPhoto", "Generated fake broken camera JPEG: ${file.absolutePath} (${bytes.size} bytes)")

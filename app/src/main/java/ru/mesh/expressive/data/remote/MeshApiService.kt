@@ -745,7 +745,8 @@ interface MeshEventCalendarApi {
         @Query("person_ids") personIds: String,
         @Query("begin_date") beginDate: String,
         @Query("end_date") endDate: String,
-        @Query("expand") expand: String = "homework,materials,marks"
+        @Query("expand") expand: String = "homework,materials,marks",
+        @Query("with_replacement_groups") withReplacementGroups: Boolean = true
     ): Response<EventCalendarResponse>
 
     @GET("api/events/{id}")
@@ -1284,6 +1285,7 @@ object MeshNetworkClient {
             path.startsWith("/api/family/materials/") ||
             path.startsWith("/api/ej/") ||
             path.startsWith("/api/profeducation/partners/") ||
+            path.startsWith("/api/profeducation/workbook/") ||
             path.startsWith("/api/avatarmanagement/") ||
             (region.isCollege && isFamilyMobilePath && (forceAuthTokenHeader == "1" || RegionRegistry.collegeForceAuthToken))
         if (needsAuthToken &&

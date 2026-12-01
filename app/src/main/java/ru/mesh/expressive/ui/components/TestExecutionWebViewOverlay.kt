@@ -36,6 +36,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -480,49 +481,49 @@ fun TestExecutionWebViewOverlay(viewModel: MeshMainViewModel) {
                     }
                 }
             }
-            }
-        }
 
-        pendingCdzExport?.let { exportData ->
-            CdzImageDestinationSheet(
-                imagesCount = exportData.preparedImages.size,
-                taskCount = exportData.taskCount,
-                onDismiss = { pendingCdzExport = null },
-                onSaveToGallery = {
-                    pendingCdzExport = null
-                    coroutineScope.launch {
-                        val savedCount = withContext(Dispatchers.IO) {
-                            saveCdzImagesToGallery(context, exportData.preparedImages)
+            pendingCdzExport?.let { exportData ->
+                CdzImageDestinationSheet(
+                    imagesCount = exportData.preparedImages.size,
+                    taskCount = exportData.taskCount,
+                    onDismiss = { pendingCdzExport = null },
+                    onSaveToGallery = {
+                        pendingCdzExport = null
+                        coroutineScope.launch {
+                            val savedCount = withContext(Dispatchers.IO) {
+                                saveCdzImagesToGallery(context, exportData.preparedImages)
+                            }
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("ЦДЗ задания", exportData.formattedText))
+                            val msg = if (savedCount > 0) {
+                                "Сохранено в галерею: $savedCount фото. Текст промпта скопирован"
+                            } else {
+                                "Не удалось сохранить фото, текст промпта скопирован"
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                         }
+                    },
+                    onCopyToClipboardHistory = {
+                        pendingCdzExport = null
+                        coroutineScope.launch {
+                            copyCdzImagesAndTextToClipboard(context, exportData)
+                        }
+                    },
+                    onCopyTextOnly = {
+                        pendingCdzExport = null
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("ЦДЗ задания", exportData.formattedText))
-                        val msg = if (savedCount > 0) {
-                            "Сохранено в галерею: $savedCount фото. Текст промпта скопирован"
-                        } else {
-                            "Не удалось сохранить фото, текст промпта скопирован"
-                        }
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        Toast.makeText(
+                            context,
+                            if (exportData.taskCount > 0) "Скопировано заданий: ${exportData.taskCount} (только текст)" else "Текст заданий скопирован",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
-                },
-                onCopyToClipboardHistory = {
-                    pendingCdzExport = null
-                    coroutineScope.launch {
-                        copyCdzImagesAndTextToClipboard(context, exportData)
-                    }
-                },
-                onCopyTextOnly = {
-                    pendingCdzExport = null
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("ЦДЗ задания", exportData.formattedText))
-                    Toast.makeText(
-                        context,
-                        if (exportData.taskCount > 0) "Скопировано заданий: ${exportData.taskCount} (только текст)" else "Текст заданий скопирован",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            )
+                )
+            }
         }
     }
+}
 }
 
 @Composable
@@ -738,7 +739,6 @@ private fun saveCdzImagesToGallery(
     return saved
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CdzImageDestinationSheet(
     imagesCount: Int,
@@ -748,27 +748,53 @@ private fun CdzImageDestinationSheet(
     onCopyToClipboardHistory: () -> Unit,
     onCopyTextOnly: () -> Unit
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        windowInsets = WindowInsets(0, 0, 0, 0),
-        shape = ExpressiveBottomSheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                width = 32.dp,
-                height = 4.dp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-            )
-        }
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.52f))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.BottomCenter
     ) {
-        CdzImageDestinationSheetContent(
-            imagesCount = imagesCount,
-            taskCount = taskCount,
-            onSaveToGallery = onSaveToGallery,
-            onCopyToClipboardHistory = onCopyToClipboardHistory,
-            onCopyTextOnly = onCopyTextOnly
-        )
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            shape = ExpressiveBottomSheetShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
+            tonalElevation = 6.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 32.dp, height = 4.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                    )
+                }
+                CdzImageDestinationSheetContent(
+                    imagesCount = imagesCount,
+                    taskCount = taskCount,
+                    onSaveToGallery = onSaveToGallery,
+                    onCopyToClipboardHistory = onCopyToClipboardHistory,
+                    onCopyTextOnly = onCopyTextOnly
+                )
+            }
+        }
     }
 }
 
@@ -2047,7 +2073,11 @@ private fun buildCdzExtractionJs(nonce: String): String {
             }
 
             function fetchImageAsDataUrl(url) {
-                return fetch(url, { credentials: 'include' }).then(function(resp) {
+                var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+                var timer = ctrl ? setTimeout(function() { try { ctrl.abort(); } catch (e) {} }, 5000) : null;
+                var opts = ctrl ? { credentials: 'include', signal: ctrl.signal } : { credentials: 'include' };
+                return fetch(url, opts).then(function(resp) {
+                    if (timer) clearTimeout(timer);
                     if (!resp.ok) throw new Error('HTTP ' + resp.status);
                     return resp.blob();
                 }).then(function(blob) {
