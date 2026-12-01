@@ -719,7 +719,9 @@ fun DockStylePickerCard(
     onSelectRightAction: (String) -> Unit,
     modifier: Modifier = Modifier,
     searchPlacement: String = "DOCK",
-    onSelectSearchPlacement: (String) -> Unit = {}
+    onSelectSearchPlacement: (String) -> Unit = {},
+    eventsFeedPlacement: String = "HEADER_PROFILE_LEFT",
+    onSelectEventsFeedPlacement: (String) -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
 
@@ -809,6 +811,31 @@ fun DockStylePickerCard(
                 items = searchOptions,
                 selectedItem = selectedSearch,
                 onItemSelected = { onSelectSearchPlacement(it.first) },
+                label = { it.second },
+                showCheckmark = true,
+                scrollable = true
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Лента событий (расположение)",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            val eventsOptions = remember {
+                listOf(
+                    "HEADER_PROFILE_LEFT" to "Слева от профиля",
+                    "HEADER_LEFT" to "Слева в шапке",
+                    "DRAWER" to "В меню",
+                    "HIDDEN" to "Скрыть"
+                )
+            }
+            val selectedEvents = eventsOptions.find { it.first == eventsFeedPlacement } ?: eventsOptions.first()
+            M3ConnectedButtonGroup(
+                items = eventsOptions,
+                selectedItem = selectedEvents,
+                onItemSelected = { onSelectEventsFeedPlacement(it.first) },
                 label = { it.second },
                 showCheckmark = true,
                 scrollable = true
@@ -1637,7 +1664,7 @@ fun AppIconPickerCard(
 fun buildAllDrawerTabs(
     isCollegeRegion: Boolean,
     isGosuslugiProvider: Boolean,
-    includeMoskvenok: Boolean = false
+    includeMoskvenok: Boolean = true
 ): List<MainTab> = buildList {
     if (isCollegeRegion) {
         add(MainTab.STUDENT_CARD)
@@ -1647,6 +1674,7 @@ fun buildAllDrawerTabs(
     if (includeMoskvenok) add(MainTab.MOSKVENOK)
     add(MainTab.ATTENDANCE)
     add(MainTab.CLASSMATES)
+    if (!isGosuslugiProvider) add(MainTab.CIRCLES)
     if (!isGosuslugiProvider) add(MainTab.SOFT_SKILLS)
     if (!isGosuslugiProvider) add(MainTab.WORKBOOK)
     add(MainTab.PORTFOLIO)

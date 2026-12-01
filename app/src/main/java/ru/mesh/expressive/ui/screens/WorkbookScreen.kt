@@ -164,7 +164,41 @@ fun WorkbookScreen(viewModel: MeshMainViewModel) {
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val downloadedFiles by viewModel.downloadedFileNames.collectAsState()
     val downloadingUrl by viewModel.currentlyDownloadingUrl.collectAsState()
+    val periodsSchedules by viewModel.periodsSchedules.collectAsState()
+    val corePeriods by viewModel.corePeriods.collectAsState()
+    val subjectSummaries by viewModel.subjectSummaries.collectAsState()
+    val studyPeriodMode by viewModel.studyPeriodMode.collectAsState()
+    val studentProfile by viewModel.studentProfile.collectAsState()
     val context = LocalContext.current
+
+    val resolvedPeriods = remember(
+        periodsSchedules,
+        corePeriods,
+        subjectSummaries,
+        studyPeriodMode,
+        studentProfile.className,
+        state.periods
+    ) {
+        val study = ru.mesh.expressive.util.DateUtils.resolveStudyPeriods(
+            periodsSchedules = periodsSchedules,
+            subjectSummaries = subjectSummaries,
+            periodMode = studyPeriodMode,
+            className = studentProfile.className,
+            corePeriods = corePeriods
+        )
+        if (study.isNotEmpty()) {
+            study.map {
+                WorkbookPeriodItem(
+                    id = it.id,
+                    name = it.title,
+                    startDate = it.startDate,
+                    endDate = it.endDate
+                )
+            }
+        } else {
+            state.periods
+        }
+    }
 
     var viewMode by remember { mutableStateOf(WorkbookViewMode.LATEST) }
     var selectedPeriodId by remember { mutableStateOf<String?>(null) }
@@ -226,9 +260,9 @@ fun WorkbookScreen(viewModel: MeshMainViewModel) {
         }
     }
 
-    LaunchedEffect(state.periods) {
-        if (selectedPeriodId == null && state.periods.isNotEmpty()) {
-            selectedPeriodId = pickCurrentWorkbookPeriod(state.periods)?.id ?: state.periods.first().id
+    LaunchedEffect(resolvedPeriods) {
+        if (resolvedPeriods.isNotEmpty() && (selectedPeriodId == null || resolvedPeriods.none { it.id == selectedPeriodId })) {
+            selectedPeriodId = pickCurrentWorkbookPeriod(resolvedPeriods)?.id ?: resolvedPeriods.first().id
         }
     }
 
@@ -238,17 +272,17 @@ fun WorkbookScreen(viewModel: MeshMainViewModel) {
         }
     }
 
-    LaunchedEffect(viewMode, selectedSubjectId, selectedPeriodId, state.periods) {
+    LaunchedEffect(viewMode, selectedSubjectId, selectedPeriodId, resolvedPeriods) {
         if (viewMode == WorkbookViewMode.BY_SUBJECT) {
             val subjectId = selectedSubjectId ?: return@LaunchedEffect
-            val period = state.periods.firstOrNull { it.id == selectedPeriodId } ?: state.periods.firstOrNull()
+            val period = resolvedPeriods.firstOrNull { it.id == selectedPeriodId } ?: resolvedPeriods.firstOrNull()
             val (startDate, endDate) = resolveWorkbookDateRange(period)
             viewModel.loadWorkbookSubjectWorks(subjectId, startDate, endDate)
         }
     }
 
     WorkbookScreenContent(
-        state = state,
+        state = state.copy(periods = resolvedPeriods),
         nowMs = nowMs,
         isRefreshing = isRefreshing,
         viewMode = viewMode,
@@ -260,7 +294,7 @@ fun WorkbookScreen(viewModel: MeshMainViewModel) {
         onRefresh = {
             viewModel.loadWorkbookOverview(forceRefresh = true)
             if (viewMode == WorkbookViewMode.BY_SUBJECT && selectedSubjectId != null) {
-                val period = state.periods.firstOrNull { it.id == selectedPeriodId } ?: state.periods.firstOrNull()
+                val period = resolvedPeriods.firstOrNull { it.id == selectedPeriodId } ?: resolvedPeriods.firstOrNull()
                 val (startDate, endDate) = resolveWorkbookDateRange(period)
                 viewModel.loadWorkbookSubjectWorks(selectedSubjectId!!, startDate, endDate)
             }

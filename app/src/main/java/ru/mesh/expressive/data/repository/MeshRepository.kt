@@ -2563,36 +2563,54 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
 
             val periodsJob = launch {
-        // 3.1. Каникулы и учебные периоды (Mobile API)
+        // 3.1. Каникулы и учебные периоды (Mobile API + Core API параллельно)
         try {
             if (dynamicStudentId > 0) {
                 val acCal = java.util.Calendar.getInstance()
                 val curYear = acCal.get(java.util.Calendar.YEAR)
                 val curMonth = acCal.get(java.util.Calendar.MONTH) // 0-based (8 = September)
                 val academicStartYear = if (curMonth >= java.util.Calendar.AUGUST) curYear else curYear - 1
-                val periodsResp = fetchMobileOrWeb(
-                    mobileCall = { bearer ->
-                        MeshNetworkClient.familyMobileApi.getPeriodsSchedules(
-                            token = bearer,
-                            profileId = dynamicProfileId,
-                            subsystem = RegionRegistry.currentRegion.mesSubsystem,
-                            studentId = dynamicStudentId,
-                            from = "$academicStartYear-09-01",
-                            to = "${academicStartYear + 1}-05-31"
+                val activeRegion = RegionRegistry.currentRegion
+                val periodsDeferred = async {
+                    runCatching {
+                        fetchMobileOrWeb(
+                            mobileCall = { bearer ->
+                                MeshNetworkClient.familyMobileApi.getPeriodsSchedules(
+                                    token = bearer,
+                                    profileId = dynamicProfileId,
+                                    subsystem = activeRegion.mesSubsystem,
+                                    studentId = dynamicStudentId,
+                                    from = "$academicStartYear-09-01",
+                                    to = "${academicStartYear + 1}-05-31"
+                                )
+                            },
+                            webCall = { raw, bearer ->
+                                MeshNetworkClient.familyWebApi.getPeriodsSchedules(
+                                    token = raw,
+                                    profileId = dynamicProfileId,
+                                    studentId = dynamicStudentId,
+                                    from = "$academicStartYear-09-01",
+                                    to = "${academicStartYear + 1}-05-31",
+                                    bearerToken = bearer
+                                )
+                            }
                         )
-                    },
-                    webCall = { raw, bearer ->
-                        MeshNetworkClient.familyWebApi.getPeriodsSchedules(
-                            token = raw,
+                    }.getOrNull()
+                }
+                val corePeriodsDeferred = async {
+                    runCatching {
+                        MeshExtendedNetworkClient.ejCoreExtendedApi.getCorePeriodsSchedules(
+                            ejPrefix = activeRegion.ejApiPrefix,
+                            token = currentRawAndBearer().second,
                             profileId = dynamicProfileId,
-                            studentId = dynamicStudentId,
-                            from = "$academicStartYear-09-01",
-                            to = "${academicStartYear + 1}-05-31",
-                            bearerToken = bearer
+                            subsystem = activeRegion.mesSubsystem,
+                            studentProfileId = dynamicStudentId
                         )
-                    }
-                )
-                if (periodsResp.isSuccessful && periodsResp.body() != null) {
+                    }.getOrNull()
+                }
+
+                val periodsResp = periodsDeferred.await()
+                if (periodsResp != null && periodsResp.isSuccessful && periodsResp.body() != null) {
                     val periods = sanitizePeriodSchedule(periodsResp.body()!!)
                     _periodsSchedules.value = periods
                     sessionManager.cachedPeriodsSchedules = periods
@@ -2600,17 +2618,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                     _vacationPeriods.value = vacs
                     _upcomingVacation.value = vacs.find { v -> v.isCurrent || v.isUpcoming }
                 }
-                // Реальные границы четвертей/триместров/полугодий из core/family/v1/periods_schedules
-                val activeRegion = RegionRegistry.currentRegion
-                val corePeriodsResp = runCatching {
-                    MeshExtendedNetworkClient.ejCoreExtendedApi.getCorePeriodsSchedules(
-                        ejPrefix = activeRegion.ejApiPrefix,
-                        token = currentRawAndBearer().second,
-                        profileId = dynamicProfileId,
-                        subsystem = activeRegion.mesSubsystem,
-                        studentProfileId = dynamicStudentId
-                    )
-                }.getOrNull()
+
+                val corePeriodsResp = corePeriodsDeferred.await()
                 if (corePeriodsResp != null && corePeriodsResp.isSuccessful) {
                     val extractedCorePeriods = corePeriodsResp.body()
                         ?.firstOrNull()
@@ -2645,51 +2654,57 @@ class MeshRepository(val sessionManager: SessionManager) {
                 // Fetch detailed marks to get accurate created_at with seconds
                 val cacheControlHeader = if (forceRefresh) "no-cache" else null
                 val rawMarksMap = mutableMapOf<String, MarkByDateItemDTO>()
-                try {
-                    val marksFrom = ru.mesh.expressive.util.DateUtils.getAcademicYearStart()
-                    val marksTo = "${ru.mesh.expressive.util.DateUtils.getAcademicStartYear() + 1}-08-31"
-                    val rawMarksResp = fetchMobileOrWeb(
+                val marksFrom = ru.mesh.expressive.util.DateUtils.getAcademicYearStart()
+                val marksTo = "${ru.mesh.expressive.util.DateUtils.getAcademicStartYear() + 1}-08-31"
+                val rawMarksDeferred = async {
+                    runCatching {
+                        fetchMobileOrWeb(
+                            mobileCall = { bearer ->
+                                MeshNetworkClient.familyMobileApi.getMarks(
+                                    bearer, dynamicProfileId, RegionRegistry.currentRegion.mesSubsystem, "diary-mobile", dynamicStudentId,
+                                    marksFrom, marksTo, cacheControlHeader
+                                )
+                            },
+                            webCall = { raw, bearer ->
+                                MeshNetworkClient.familyWebApi.getMarks(
+                                    token = raw,
+                                    profileId = dynamicProfileId,
+                                    studentId = dynamicStudentId,
+                                    from = marksFrom,
+                                    to = marksTo,
+                                    cacheControl = cacheControlHeader,
+                                    bearerToken = bearer
+                                )
+                            }
+                        )
+                    }.getOrNull()
+                }
+                val marksRespDeferred = async {
+                    fetchMobileOrWeb(
                         mobileCall = { bearer ->
-                            MeshNetworkClient.familyMobileApi.getMarks(
-                                bearer, dynamicProfileId, RegionRegistry.currentRegion.mesSubsystem, "diary-mobile", dynamicStudentId,
-                                marksFrom, marksTo, cacheControlHeader
+                            MeshNetworkClient.familyMobileApi.getSubjectMarksShort(
+                                bearer, dynamicProfileId, RegionRegistry.currentRegion.mesSubsystem, "diary-mobile", dynamicStudentId, cacheControlHeader
                             )
                         },
                         webCall = { raw, bearer ->
-                            MeshNetworkClient.familyWebApi.getMarks(
+                            MeshNetworkClient.familyWebApi.getSubjectMarksShort(
                                 token = raw,
                                 profileId = dynamicProfileId,
                                 studentId = dynamicStudentId,
-                                from = marksFrom,
-                                to = marksTo,
                                 cacheControl = cacheControlHeader,
                                 bearerToken = bearer
                             )
                         }
                     )
-                    if (rawMarksResp.isSuccessful && rawMarksResp.body()?.payload != null) {
-                        rawMarksResp.body()!!.payload.orEmpty().forEach { rm ->
-                            rm.id?.let { rawMarksMap[it.toString()] = rm }
-                        }
-                    }
-                } catch (_: Exception) {}
+                }
 
-                val marksResp = fetchMobileOrWeb(
-                    mobileCall = { bearer ->
-                        MeshNetworkClient.familyMobileApi.getSubjectMarksShort(
-                            bearer, dynamicProfileId, RegionRegistry.currentRegion.mesSubsystem, "diary-mobile", dynamicStudentId, cacheControlHeader
-                        )
-                    },
-                    webCall = { raw, bearer ->
-                        MeshNetworkClient.familyWebApi.getSubjectMarksShort(
-                            token = raw,
-                            profileId = dynamicProfileId,
-                            studentId = dynamicStudentId,
-                            cacheControl = cacheControlHeader,
-                            bearerToken = bearer
-                        )
+                val rawMarksResp = rawMarksDeferred.await()
+                if (rawMarksResp != null && rawMarksResp.isSuccessful && rawMarksResp.body()?.payload != null) {
+                    rawMarksResp.body()!!.payload.orEmpty().forEach { rm ->
+                        rm.id?.let { rawMarksMap[it.toString()] = rm }
                     }
-                )
+                }
+                val marksResp = marksRespDeferred.await()
                 if (marksResp.isSuccessful && marksResp.body()?.payload != null) {
                     val subjectsList = marksResp.body()!!.payload.orEmpty()
                     val summaries = subjectsList.map { subj ->

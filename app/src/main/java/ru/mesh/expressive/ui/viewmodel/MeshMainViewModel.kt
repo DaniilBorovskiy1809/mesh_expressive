@@ -2065,6 +2065,10 @@ class MeshMainViewModel(
                     _isRefreshing.value = false
                 }
             }
+            val watchdogJob = launch {
+                kotlinx.coroutines.delay(8_000L)
+                finishCritical()
+            }
             try {
                 repository.fetchRemoteData(
                     forceRefresh = force,
@@ -2081,6 +2085,7 @@ class MeshMainViewModel(
                 }
             } catch (_: Exception) {
             } finally {
+                watchdogJob.cancel()
                 finishCritical()
             }
         }

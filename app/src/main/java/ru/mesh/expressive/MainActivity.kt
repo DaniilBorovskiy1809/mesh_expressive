@@ -426,11 +426,9 @@ fun MeshMainApp(
     val filteredCollegeServices = remember(collegeServices, drawerVisibleTabs, isCollegeRegion) {
         if (isCollegeRegion) collegeServices.filter { it.tab in drawerVisibleTabs } else emptyList()
     }
-    val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs, isGosuslugiProvider, eventsFeedPlacement, cookieSessionLogin) {
+    val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs, isGosuslugiProvider, eventsFeedPlacement) {
         schoolServices.filter { entry ->
-            if (entry.tab == MainTab.MOSKVENOK && !cookieSessionLogin) {
-                false
-            } else if (entry.tab == MainTab.EVENTS_FEED) {
+            if (entry.tab == MainTab.EVENTS_FEED) {
                 eventsFeedPlacement == "DRAWER" && !isGosuslugiProvider
             } else {
                 entry.tab in drawerVisibleTabs && !((entry.tab == MainTab.SOFT_SKILLS || entry.tab == MainTab.CIRCLES || entry.tab == MainTab.WORKBOOK) && isGosuslugiProvider)
@@ -1475,7 +1473,6 @@ fun MeshMainApp(
             val allAvailableTabs = remember(isGosuslugiProvider, isCollegeRegion) {
                 MainTab.entries.filter {
                     it != MainTab.AUTH &&
-                        it != MainTab.MOSKVENOK &&
                         !(it == MainTab.SOFT_SKILLS && isGosuslugiProvider) &&
                         !(it == MainTab.WORKBOOK && isGosuslugiProvider) &&
                         (isCollegeRegion || (it != MainTab.GRADEBOOK && it != MainTab.STUDENT_CARD))
@@ -1499,11 +1496,11 @@ fun MeshMainApp(
         }
 
         if (showDrawerVisibilityDialog) {
-            val allDrawerTabs = remember(isGosuslugiProvider, isCollegeRegion, cookieSessionLogin) {
+            val allDrawerTabs = remember(isGosuslugiProvider, isCollegeRegion) {
                 ru.mesh.expressive.ui.components.buildAllDrawerTabs(
                     isCollegeRegion = isCollegeRegion,
                     isGosuslugiProvider = isGosuslugiProvider,
-                    includeMoskvenok = cookieSessionLogin
+                    includeMoskvenok = true
                 )
             }
             ru.mesh.expressive.ui.components.DrawerVisibilityDialog(

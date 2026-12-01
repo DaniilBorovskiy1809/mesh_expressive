@@ -101,6 +101,7 @@ fun SettingsScreen(
     val dockStyle by viewModel.dockStyle.collectAsState()
     val dockRightAction by viewModel.dockRightAction.collectAsState()
     val searchPlacement by viewModel.searchPlacement.collectAsState()
+    val eventsFeedPlacement by viewModel.eventsFeedPlacement.collectAsState()
     val accentPresetId by viewModel.accentPresetId.collectAsState()
     val customAccentArgb by viewModel.customAccentArgb.collectAsState()
     val wallpaperAccentArgb by viewModel.wallpaperAccentArgb.collectAsState()
@@ -525,7 +526,9 @@ fun SettingsScreen(
                         onSelectDockStyle = { viewModel.setDockStyle(it) },
                         onSelectRightAction = { viewModel.setDockRightAction(it) },
                         searchPlacement = searchPlacement,
-                        onSelectSearchPlacement = { viewModel.setSearchPlacement(it) }
+                        onSelectSearchPlacement = { viewModel.setSearchPlacement(it) },
+                        eventsFeedPlacement = eventsFeedPlacement,
+                        onSelectEventsFeedPlacement = { viewModel.setEventsFeedPlacement(it) }
                     )
                 }
                 ExpressiveSegmentedCard(index = 1, count = 5) {
@@ -1212,7 +1215,6 @@ fun SettingsScreen(
         val allAvailableTabs = remember(isGosuslugiProvider, isCollegeRegion) {
             MainTab.entries.filter {
                 it != MainTab.AUTH &&
-                    it != MainTab.MOSKVENOK &&
                     !(it == MainTab.SOFT_SKILLS && isGosuslugiProvider) &&
                     !(it == MainTab.WORKBOOK && isGosuslugiProvider) &&
                     (isCollegeRegion || (it != MainTab.GRADEBOOK && it != MainTab.STUDENT_CARD))
@@ -1237,11 +1239,11 @@ fun SettingsScreen(
 
     if (showDrawerVisibilityDialog) {
         val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
-        val allDrawerTabs = remember(isGosuslugiProvider, isCollegeRegion, cookieSessionLogin) {
+        val allDrawerTabs = remember(isGosuslugiProvider, isCollegeRegion) {
             buildAllDrawerTabs(
                 isCollegeRegion = isCollegeRegion,
                 isGosuslugiProvider = isGosuslugiProvider,
-                includeMoskvenok = cookieSessionLogin
+                includeMoskvenok = true
             )
         }
         DrawerVisibilityDialog(
