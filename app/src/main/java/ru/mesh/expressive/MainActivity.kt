@@ -350,6 +350,7 @@ fun MeshMainApp(
     val schoolServices = remember {
         listOf(
             DrawerEntry(MainTab.MEALS, "Питание «Москвёнок»", Icons.Rounded.Restaurant),
+            DrawerEntry(MainTab.MOSKVENOK, "Карта «Москвёнок»", Icons.Rounded.Badge),
             DrawerEntry(MainTab.ATTENDANCE, "Посещаемость и ЕМИАС", Icons.Rounded.CheckCircle),
             DrawerEntry(MainTab.CLASSMATES, "Мой класс", Icons.Rounded.Groups),
             DrawerEntry(MainTab.CIRCLES, "Кружки и секции", Icons.Rounded.Explore),
@@ -900,6 +901,7 @@ fun MeshMainApp(
                                         MainTab.RATING -> "Рейтинг"
                                         MainTab.ATTENDANCE -> "Посещаемость"
                                         MainTab.MEALS -> "Москвёнок"
+                                        MainTab.MOSKVENOK -> "Карта «Москвёнок»"
                                         MainTab.EVENTS_FEED -> "Лента событий"
                                         MainTab.GRADEBOOK -> "Зачетная книжка"
                                         MainTab.STUDENT_CARD -> "Студенческий билет"
@@ -1073,6 +1075,7 @@ fun MeshMainApp(
                             MainTab.RATING -> RatingScreen(viewModel = viewModel)
                             MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
                             MainTab.MEALS -> MealsScreen(viewModel = viewModel)
+                            MainTab.MOSKVENOK -> MoskvenokScreen(viewModel = viewModel)
                             MainTab.EVENTS_FEED -> EventsFeedScreen(viewModel = viewModel)
                             MainTab.GRADEBOOK -> GradebookScreen(viewModel = viewModel)
                             MainTab.STUDENT_CARD -> StudentCardScreen(viewModel = viewModel)
@@ -1108,6 +1111,7 @@ fun MeshMainApp(
                             MainTab.RATING -> RatingScreen(viewModel = viewModel)
                             MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
                             MainTab.MEALS -> MealsScreen(viewModel = viewModel)
+                            MainTab.MOSKVENOK -> MoskvenokScreen(viewModel = viewModel)
                             MainTab.EVENTS_FEED -> EventsFeedScreen(viewModel = viewModel)
                             MainTab.GRADEBOOK -> GradebookScreen(viewModel = viewModel)
                             MainTab.STUDENT_CARD -> StudentCardScreen(viewModel = viewModel)
@@ -1402,6 +1406,7 @@ private fun tabTitle(tab: MainTab): String = when (tab) {
     MainTab.RATING -> "Рейтинг класса"
     MainTab.ATTENDANCE -> "Посещаемость и справки"
     MainTab.MEALS -> "Москвёнок и буфет"
+    MainTab.MOSKVENOK -> "Карта «Москвёнок»"
     MainTab.EVENTS_FEED -> "Лента событий"
     MainTab.GRADEBOOK -> "Зачетная книжка"
     MainTab.STUDENT_CARD -> "Студенческий билет"
@@ -1433,6 +1438,7 @@ private fun TabScreenContent(
         MainTab.RATING -> RatingScreen(viewModel = viewModel)
         MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
         MainTab.MEALS -> MealsScreen(viewModel = viewModel)
+        MainTab.MOSKVENOK -> MoskvenokScreen(viewModel = viewModel)
         MainTab.EVENTS_FEED -> EventsFeedScreen(viewModel = viewModel)
         MainTab.GRADEBOOK -> GradebookScreen(viewModel = viewModel)
         MainTab.STUDENT_CARD -> StudentCardScreen(viewModel = viewModel)

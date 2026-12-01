@@ -648,7 +648,7 @@ private fun QrCodeImage(payload: String, size: Dp) {
     }
 }
 
-private fun encodeQrBitmap(payload: String): Bitmap? = runCatching {
+internal fun encodeQrBitmap(payload: String): Bitmap? = runCatching {
     val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 0, 0)
     val quiet = 4
     val scale = (1024 / (matrix.width + quiet * 2)).coerceAtLeast(1)

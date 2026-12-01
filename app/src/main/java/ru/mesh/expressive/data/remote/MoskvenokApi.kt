@@ -254,24 +254,26 @@ object MoskvenokApi {
             SESSION_ID_PARAM.find(link)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
         }
 
-    internal fun stripParam(url: String, name: String): String = try {
-        val uri = URI(url)
-        val query = uri.query ?: return url
-        val parts = query.split('&')
-        val kept = parts.filterNot { it.startsWith("$name=") }
-        if (kept.size == parts.size) {
+    internal fun stripParam(url: String, name: String): String {
+        return try {
+            val uri = URI(url)
+            val query = uri.query ?: return url
+            val parts = query.split('&')
+            val kept = parts.filterNot { it.startsWith("$name=") }
+            if (kept.size == parts.size) {
+                url
+            } else {
+                URI(
+                    uri.scheme,
+                    uri.authority,
+                    uri.path,
+                    kept.joinToString("&").ifBlank { null },
+                    uri.fragment
+                ).toString()
+            }
+        } catch (_: Exception) {
             url
-        } else {
-            URI(
-                uri.scheme,
-                uri.authority,
-                uri.path,
-                kept.joinToString("&").ifBlank { null },
-                uri.fragment
-            ).toString()
         }
-    } catch (_: Exception) {
-        url
     }
 
     private data class HttpResult(

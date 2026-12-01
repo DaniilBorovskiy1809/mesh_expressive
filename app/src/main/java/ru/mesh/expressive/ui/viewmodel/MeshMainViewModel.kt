@@ -25,11 +25,15 @@ import ru.mesh.expressive.data.remote.GitHubUpdateManager
 import ru.mesh.expressive.data.remote.RegionRegistry
 import ru.mesh.expressive.data.remote.StudentCardDTO
 import ru.mesh.expressive.data.remote.StudentCardQrDTO
+import ru.mesh.expressive.MeshApplication
 import ru.mesh.expressive.data.repository.AutoCompleteResult
 import ru.mesh.expressive.data.repository.MeshRepository
+import ru.mesh.expressive.data.repository.MoskvenokException
+import ru.mesh.expressive.data.repository.MoskvenokRepository
+import ru.mesh.expressive.data.repository.MoskvenokUiState
 
 enum class MainTab {
-    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, ATTENDANCE, MEALS, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
+    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, ATTENDANCE, MEALS, MOSKVENOK, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
 }
 
 enum class DashboardDay {
@@ -119,6 +123,13 @@ class MeshMainViewModel(
     val hapticFeedbackEnabled: StateFlow<Boolean> = _hapticFeedbackEnabled.asStateFlow()
 
     private val gitHubUpdateManager = GitHubUpdateManager()
+
+    private val moskvenokRepository: MoskvenokRepository? by lazy {
+        MeshApplication.appContext?.let { MoskvenokRepository(it, sessionManager) }
+    }
+
+    private val _moskvenokState = MutableStateFlow(MoskvenokUiState())
+    val moskvenokState: StateFlow<MoskvenokUiState> = _moskvenokState.asStateFlow()
 
     private val _isAutoUpdatesAndCounterEnabled = MutableStateFlow(sessionManager.isAutoUpdatesAndCounterEnabled)
     val isAutoUpdatesAndCounterEnabled: StateFlow<Boolean> = _isAutoUpdatesAndCounterEnabled.asStateFlow()
@@ -955,6 +966,74 @@ class MeshMainViewModel(
         }
     }
 
+    fun loadMoskvenok(forceRefresh: Boolean = false, qrOnly: Boolean = false) {
+        val repository = moskvenokRepository
+        if (repository == null) {
+            _moskvenokState.value = _moskvenokState.value.copy(
+                isLoading = false,
+                isRefreshingQr = false,
+                error = "Не удалось получить доступ к хранилищу приложения."
+            )
+            return
+        }
+        val current = _moskvenokState.value
+        if (current.isLoading || current.isEnabling || current.isRefreshingQr) return
+        _moskvenokState.value = current.copy(
+            isLoading = !qrOnly,
+            isRefreshingQr = qrOnly,
+            error = null
+        )
+        viewModelScope.launch {
+            try {
+                val snapshot = repository.load(forceRefresh)
+                _moskvenokState.value = MoskvenokUiState(snapshot = snapshot)
+            } catch (error: Exception) {
+                _moskvenokState.value = _moskvenokState.value.copy(
+                    isLoading = false,
+                    isRefreshingQr = false,
+                    error = describeMoskvenokError(error)
+                )
+            }
+        }
+    }
+
+    fun refreshMoskvenokQr() {
+        loadMoskvenok(forceRefresh = true, qrOnly = true)
+    }
+
+    fun enableMoskvenok() {
+        val repository = moskvenokRepository
+        if (repository == null) {
+            _moskvenokState.value = _moskvenokState.value.copy(
+                error = "Не удалось получить доступ к хранилищу приложения."
+            )
+            return
+        }
+        val current = _moskvenokState.value
+        if (current.isLoading || current.isEnabling || current.isRefreshingQr) return
+        _moskvenokState.value = current.copy(isEnabling = true, error = null)
+        viewModelScope.launch {
+            try {
+                val snapshot = repository.enable()
+                _moskvenokState.value = MoskvenokUiState(snapshot = snapshot)
+            } catch (error: Exception) {
+                _moskvenokState.value = _moskvenokState.value.copy(
+                    isEnabling = false,
+                    error = describeMoskvenokError(error)
+                )
+            }
+        }
+    }
+
+    private fun describeMoskvenokError(error: Throwable): String {
+        if (error is MoskvenokException && error.requiresRelogin) {
+            return error.message?.takeIf { it.isNotBlank() }
+                ?: "Сессия id.mos.ru истекла. Войдите заново через QR или cookie."
+        }
+        return error.message?.takeIf { it.isNotBlank() }
+            ?: "Не удалось загрузить «Москвёнок». Попробуйте позже."
+    }
+
     fun refreshCircles() {
         viewModelScope.launch {
             repository.refreshAeGroups()
@@ -1390,6 +1469,7 @@ class MeshMainViewModel(
             Triple(MainTab.SOFT_SKILLS, "Учебные навыки", "SoftSkills, самооценка, учитель, дисциплина, деанон"),
             Triple(MainTab.ATTENDANCE, "Посещаемость", "Пропуски, вход, школа"),
             Triple(MainTab.MEALS, "Питание", "Столовая, баланс, буфет"),
+            Triple(MainTab.MOSKVENOK, "Москвёнок", "Карта, QR, проход в школу, id.mos.ru"),
             Triple(MainTab.PORTFOLIO, "Портфолио", "Достижения, грамоты, олимпиады"),
             Triple(MainTab.SETTINGS, "Настройки", "Оформление, тема, профиль, обои")
         ).let { base ->
@@ -1639,6 +1719,11 @@ class MeshMainViewModel(
             sessionManager.migratedCirclesDrawerV1 = true
             sessionManager.drawerVisibleTabs = parsed.joinToString(",") { it.name }
         }
+        if (!sessionManager.migratedMoskvenokDrawerV1) {
+            parsed.add(MainTab.MOSKVENOK)
+            sessionManager.migratedMoskvenokDrawerV1 = true
+            sessionManager.drawerVisibleTabs = parsed.joinToString(",") { it.name }
+        }
         parsed.add(MainTab.SETTINGS)
         return parsed
     }
@@ -1652,6 +1737,7 @@ class MeshMainViewModel(
         )
         private val DEFAULT_DRAWER_TABS = setOf(
             MainTab.MEALS,
+            MainTab.MOSKVENOK,
             MainTab.ATTENDANCE,
             MainTab.CLASSMATES,
             MainTab.CIRCLES,

@@ -1226,6 +1226,7 @@ fun SettingsScreen(
                     add(MainTab.GRADEBOOK)
                 }
                 add(MainTab.MEALS)
+                add(MainTab.MOSKVENOK)
                 add(MainTab.ATTENDANCE)
                 add(MainTab.CLASSMATES)
                 if (!isGosuslugiProvider) add(MainTab.SOFT_SKILLS)

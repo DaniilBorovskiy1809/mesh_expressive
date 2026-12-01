@@ -142,6 +142,18 @@ class SessionManager(context: Context) {
         get() = authToken
         set(value) { authToken = value }
 
+    /**
+     * id.mos.ru session id, полученный обменом cookie МЭШ.
+     * Хранится отдельно от auth token: это сессия другого домена.
+     */
+    var mosIdSession: String?
+        get() = prefs.getString("mos_id_session", null)
+        set(value) {
+            prefs.edit().apply {
+                if (value.isNullOrBlank()) remove("mos_id_session") else putString("mos_id_session", value)
+            }.apply()
+        }
+
     var oauthClientId: String?
         get() = prefs.getString("oauth_client_id", null)
         set(value) = prefs.edit().putString("oauth_client_id", value).apply()
@@ -465,8 +477,8 @@ class SessionManager(context: Context) {
     var drawerVisibleTabs: String
         get() = prefs.getString(
             "drawer_visible_tabs",
-            "MEALS,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,PORTFOLIO,GIFTS,RATING,SETTINGS"
-        ) ?: "MEALS,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,PORTFOLIO,GIFTS,RATING,SETTINGS"
+            "MEALS,MOSKVENOK,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,PORTFOLIO,GIFTS,RATING,SETTINGS"
+        ) ?: "MEALS,MOSKVENOK,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,PORTFOLIO,GIFTS,RATING,SETTINGS"
         set(value) = prefs.edit().putString("drawer_visible_tabs", value).apply()
 
     var migratedSoftSkillsDrawerV1: Boolean
@@ -480,6 +492,10 @@ class SessionManager(context: Context) {
     var migratedCirclesDrawerV1: Boolean
         get() = prefs.getBoolean("migrated_circles_drawer_v1", false)
         set(value) = prefs.edit().putBoolean("migrated_circles_drawer_v1", value).apply()
+
+    var migratedMoskvenokDrawerV1: Boolean
+        get() = prefs.getBoolean("migrated_moskvenok_drawer_v1", false)
+        set(value) = prefs.edit().putBoolean("migrated_moskvenok_drawer_v1", value).apply()
 
     var studyPeriodMode: String
         get() = prefs.getString("study_period_mode", "AUTO") ?: "AUTO"
@@ -775,6 +791,7 @@ class SessionManager(context: Context) {
             .remove("mos_access_token")
             .remove("mos_refresh_token")
             .remove("mesh_refresh_token")
+            .remove("mos_id_session")
             .remove("oauth_client_is_college")
             .remove("oauth_code_verifier")
             .remove("oauth_state")
