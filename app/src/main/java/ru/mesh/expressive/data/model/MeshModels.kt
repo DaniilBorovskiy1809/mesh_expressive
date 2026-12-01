@@ -296,6 +296,7 @@ data class DetailedMarkResponseDTO(
 
 data class MarkHistoryItemDTO(
     @SerializedName("date") val date: String? = null,
+    @SerializedName("change_date") val changeDate: String? = null,
     @SerializedName("before") val before: SimpleMarkDTO? = null,
     @SerializedName("after") val after: SimpleMarkDTO? = null
 )
@@ -305,11 +306,13 @@ data class SimpleMarkDTO(
     @SerializedName("value") val value: String? = null,
     @SerializedName("weight") val weight: Double? = null,
     @SerializedName("comment") val comment: String? = null,
+    @SerializedName("comment_exists") val commentExists: Boolean? = null,
     @SerializedName("control_form_name") val controlFormName: String? = null,
     @SerializedName("created_at") val createdAt: String? = null,
     @SerializedName("date") val date: String? = null,
     @SerializedName("is_point") val isPoint: Boolean? = null,
-    @SerializedName("point_date") val pointDate: String? = null
+    @SerializedName("point_date") val pointDate: String? = null,
+    @SerializedName("is_exam") val isExam: Boolean? = null
 )
 
 data class ClassResultsDTO(

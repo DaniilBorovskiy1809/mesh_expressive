@@ -22,20 +22,33 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.PendingActions
 import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -64,12 +77,16 @@ import ru.mesh.expressive.ui.components.computeNextSchoolDayInfo
 import ru.mesh.expressive.ui.components.matchesNextSchoolDay
 import ru.mesh.expressive.ui.components.matchesToday
 import ru.mesh.expressive.ui.components.searchHighlight
+import ru.mesh.expressive.ui.theme.ExpressiveBottomSheetShape
 import ru.mesh.expressive.ui.theme.ExpressiveHeroShape
 import ru.mesh.expressive.ui.theme.MeshExpressiveTheme
 import ru.mesh.expressive.ui.theme.PillShape
 import ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import ru.mesh.expressive.util.DateUtils
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 private sealed interface HomeworkListEntry {
     val key: String
@@ -88,6 +105,9 @@ private sealed interface HomeworkListEntry {
         val showDateBadge: Boolean
     ) : HomeworkListEntry
 }
+
+private fun HomeworkItem.homeworkIsoDate(): String =
+    rawTargetDate.ifBlank { rawDueDate }.substringBefore("T").trim()
 
 @Composable
 fun HomeworkScreen(viewModel: MeshMainViewModel) {
@@ -108,7 +128,7 @@ fun HomeworkScreen(viewModel: MeshMainViewModel) {
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun HomeworkContent(
     homeworkList: List<HomeworkItem>,
@@ -126,6 +146,8 @@ fun HomeworkContent(
     val nextSchoolDayInfo = remember { computeNextSchoolDayInfo() }
     val context = LocalContext.current
     var copiedTomorrow by remember { mutableStateOf(false) }
+    var showCalendarSheet by remember { mutableStateOf(false) }
+    var selectedCalendarDate by remember { mutableStateOf<LocalDate?>(null) }
 
     LaunchedEffect(copiedTomorrow) {
         if (copiedTomorrow) {
@@ -147,21 +169,32 @@ fun HomeworkContent(
         homeworkList.count { !it.isDone && it.hasDigitalTest }
     }
 
-    val filteredList = remember(homeworkList, filter, nextSchoolDayInfo, hideCompletedHomework) {
+    val filteredList = remember(
+        homeworkList,
+        filter,
+        nextSchoolDayInfo,
+        hideCompletedHomework,
+        selectedCalendarDate
+    ) {
         val baseList = if (hideCompletedHomework) homeworkList.filter { !it.isDone } else homeworkList
-        when (filter) {
-            "На сегодня" -> baseList.filter { it.matchesToday() }
-            "На завтра" -> baseList.filter { it.matchesNextSchoolDay(nextSchoolDayInfo) }
-            "Активные" -> baseList.filter { !it.isDone }
-            "с ЦДЗ" -> baseList.filter { it.hasDigitalTest }
-            else -> baseList
+        val calendarIso = selectedCalendarDate?.toString()
+        if (calendarIso != null) {
+            baseList.filter { it.homeworkIsoDate() == calendarIso }
+        } else {
+            when (filter) {
+                "На сегодня" -> baseList.filter { it.matchesToday() }
+                "На завтра" -> baseList.filter { it.matchesNextSchoolDay(nextSchoolDayInfo) }
+                "Активные" -> baseList.filter { !it.isDone }
+                "с ЦДЗ" -> baseList.filter { it.hasDigitalTest }
+                else -> baseList
+            }
         }
     }
 
-    val entries = remember(filteredList, filter) {
+    val entries = remember(filteredList, filter, selectedCalendarDate) {
         if (filteredList.isEmpty()) {
             emptyList()
-        } else if (filter == "На завтра" || filter == "На сегодня") {
+        } else if (selectedCalendarDate == null && (filter == "На завтра" || filter == "На сегодня")) {
             val active = filteredList.filter { !it.isDone }
             val done = filteredList.filter { it.isDone }
             buildList {
@@ -234,13 +267,15 @@ fun HomeworkContent(
     val listState = rememberLazyListState()
     var highlightedHomeworkId by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(pendingHomeworkScrollId, entries, filter) {
+    LaunchedEffect(pendingHomeworkScrollId, entries, filter, selectedCalendarDate) {
         val targetId = pendingHomeworkScrollId ?: return@LaunchedEffect
         val entryIdx = entries.indexOfFirst { it is HomeworkListEntry.Item && it.homework.id == targetId }
         if (entryIdx >= 0) {
             highlightedHomeworkId = targetId
             listState.animateScrollToItem(2 + entryIdx)
             onClearPendingScroll()
+        } else if (selectedCalendarDate != null) {
+            selectedCalendarDate = null
         } else if (filter != "Все") {
             filter = "Все"
         } else {
@@ -326,6 +361,31 @@ fun HomeworkContent(
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Surface(
+                                onClick = { showCalendarSheet = true },
+                                shape = PillShape,
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CalendarMonth,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Календарь",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
                             }
                         }
@@ -421,13 +481,51 @@ fun HomeworkContent(
                 }
             }
 
+            val calendarDate = selectedCalendarDate
+            if (calendarDate != null) {
+                item(key = "homework_calendar_filter") {
+                    Surface(
+                        onClick = { selectedCalendarDate = null },
+                        shape = PillShape,
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "ДЗ на ${DateUtils.formatRelativeDate(calendarDate.toString())}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Сбросить дату",
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             // 3. Empty State or Segmented Date-Grouped Lists
             if (entries.isEmpty()) {
                 item(key = "homework_empty") {
-                    val emptySubtitle = when (filter) {
-                        "На завтра" -> "На ближайший учебный день заданий не найдено"
-                        "Активные" -> "Все домашние задания выполнены"
-                        "с ЦДЗ" -> "Заданий с ЦДЗ не найдено"
+                    val emptySubtitle = when {
+                        selectedCalendarDate != null -> "На выбранную дату заданий не найдено"
+                        filter == "На завтра" -> "На ближайший учебный день заданий не найдено"
+                        filter == "Активные" -> "Все домашние задания выполнены"
+                        filter == "с ЦДЗ" -> "Заданий с ЦДЗ не найдено"
                         else -> "Домашние задания отсутствуют"
                     }
                     ExpressiveEmptyState(
@@ -508,6 +606,125 @@ fun HomeworkContent(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+
+    if (showCalendarSheet) {
+        HomeworkCalendarSheet(
+            initialDate = selectedCalendarDate,
+            onDismiss = { showCalendarSheet = false },
+            onDateSelected = {
+                selectedCalendarDate = it
+                showCalendarSheet = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeworkCalendarSheet(
+    initialDate: LocalDate?,
+    onDismiss: () -> Unit,
+    onDateSelected: (LocalDate) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val initialMillis = remember(initialDate) {
+        (initialDate ?: LocalDate.now())
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli()
+    }
+    val currentYear = remember { LocalDate.now().year }
+    val pickerState = rememberDatePickerState(
+        initialSelectedDateMillis = initialMillis,
+        initialDisplayedMonthMillis = initialMillis,
+        yearRange = (currentYear - 2)..(currentYear + 2)
+    )
+    val pickerColors = DatePickerDefaults.colors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        headlineContentColor = MaterialTheme.colorScheme.primary,
+        weekdayContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        navigationContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        selectedDayContainerColor = MaterialTheme.colorScheme.primary,
+        selectedDayContentColor = MaterialTheme.colorScheme.onPrimary,
+        todayContentColor = MaterialTheme.colorScheme.primary,
+        todayDateBorderColor = MaterialTheme.colorScheme.primary,
+        dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = ExpressiveBottomSheetShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CalendarMonth,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Домашнее задание на дату",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            DatePicker(
+                state = pickerState,
+                modifier = Modifier.fillMaxWidth(),
+                colors = pickerColors,
+                showModeToggle = false
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = PillShape,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Отмена")
+                }
+                Button(
+                    onClick = {
+                        val millis = pickerState.selectedDateMillis ?: initialMillis
+                        val date = Instant.ofEpochMilli(millis)
+                            .atZone(ZoneOffset.UTC)
+                            .toLocalDate()
+                        scope.launch {
+                            sheetState.hide()
+                            onDateSelected(date)
+                        }
+                    },
+                    shape = PillShape,
+                    modifier = Modifier.weight(1.4f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Показать ДЗ", fontWeight = FontWeight.SemiBold)
                 }
             }
         }

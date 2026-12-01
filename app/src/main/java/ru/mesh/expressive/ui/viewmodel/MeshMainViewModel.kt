@@ -1857,8 +1857,18 @@ class MeshMainViewModel(
     fun refreshData(force: Boolean = true) {
         viewModelScope.launch {
             _isRefreshing.value = true
+            var criticalReady = false
+            fun finishCritical() {
+                if (!criticalReady) {
+                    criticalReady = true
+                    _isRefreshing.value = false
+                }
+            }
             try {
-                repository.fetchRemoteData(forceRefresh = force)
+                repository.fetchRemoteData(
+                    forceRefresh = force,
+                    onCriticalDataReady = ::finishCritical
+                )
                 if (_currentTab.value == MainTab.SOFT_SKILLS || softSkillsState.value.periods.isNotEmpty()) {
                     repository.fetchSoftSkills(
                         requestedAcademicYearId = softSkillsState.value.selectedAcademicYearId,
@@ -1867,7 +1877,10 @@ class MeshMainViewModel(
                 }
             } catch (_: Exception) {
             } finally {
-                _isRefreshing.value = false
+                // The critical datasets (schedule, homework, marks, periods) are
+                // already on screen; the remaining widgets keep updating in the
+                // background without holding the pull-to-refresh indicator.
+                finishCritical()
             }
         }
     }
