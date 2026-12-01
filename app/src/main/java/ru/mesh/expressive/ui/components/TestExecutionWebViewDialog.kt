@@ -58,6 +58,7 @@ import ru.mesh.expressive.ui.theme.ExpressiveBottomSheetShape
 import ru.mesh.expressive.ui.theme.MeshExpressiveTheme
 import ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
+import ru.mesh.expressive.data.repository.browserTargetForLaunch
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -122,8 +123,13 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = "Обновить")
                             }
                             ExpressiveIconButton(tooltipText = "В браузере", onClick = {
+                                // Как в MESHFOSS: открываем текущую страницу теста,
+                                // а не одноразовую launcher-ссылку.
+                                val current = webViewRef?.url
+                                    ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                                    ?: targetUrl
                                 try {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(browserTargetForLaunch(current)))
                                     context.startActivity(intent)
                                 } catch (_: Exception) {}
                             }) {
@@ -161,6 +167,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                     allowContentAccess = false
                                     setSupportMultipleWindows(true)
                                     javaScriptCanOpenWindowsAutomatically = true
+                                    mediaPlaybackRequiresUserGesture = false
                                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                     userAgentString = settings.userAgentString
                                         .replace("; wv", "")
@@ -200,6 +207,25 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
 
                                 val activeRegion = viewModel.sessionManager.getActiveRegion()
                                 val cookieOps = mutableListOf<Pair<String, String>>()
+
+                                // Как в MESHFOSS CdzActivity: переносим долгоживущие
+                                // cookie QR/cookie-входа (Ltpatoken2, session-cookie и
+                                // т. п.), иначе OAuth-редирект теста просит логин.
+                                val sessionCookieHosts = listOf(
+                                    "https://school.mos.ru",
+                                    "https://uchebnik.mos.ru",
+                                    "https://login.mos.ru"
+                                )
+                                ru.mesh.expressive.data.local.CookieJarStore
+                                    .parseAuthCookies(viewModel.sessionManager.authCookies)
+                                    .forEach { (name, value) ->
+                                        if (name != "aupd_token") {
+                                            sessionCookieHosts.forEach { host ->
+                                                cookieOps.add(host to "$name=$value; Path=/; Secure")
+                                            }
+                                        }
+                                    }
+
                                 if (token.isNotBlank()) {
                                     val rolePair = if (activeRegion.isCollege) "2:32" else "2:1"
                                     val cookieTargets = listOf(

@@ -54,6 +54,29 @@ internal fun isExplicitDigitalTest(
         normTypeName.contains("цдз")
 }
 
+/**
+ * Браузерная ссылка для запуска материала.
+ *
+ * school.mos.ru присылает launcher-обёртку `.../launch?activity_url=<uchebnik>`.
+ * Внутри приложения её открывает WebView с cookie-сессией, а внешнему браузеру
+ * нужен сам `activity_url`: иначе одноразовый launcher уводит в пустую страницу.
+ */
+internal fun browserTargetForLaunch(url: String): String {
+    val query = runCatching { java.net.URI(url).rawQuery }.getOrNull().orEmpty()
+    if (query.isBlank()) return url
+    val raw = query.split('&')
+        .firstOrNull { it.startsWith("activity_url=") }
+        ?.substringAfter('=')
+        ?.takeIf { it.isNotBlank() }
+        ?: return url
+    val decoded = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrNull()
+        ?: return url
+    return decoded.takeIf {
+        it.startsWith("https://", ignoreCase = true) ||
+            it.startsWith("http://", ignoreCase = true)
+    } ?: url
+}
+
 internal fun partitionTestAndFileMaterials(
     files: List<LessonMaterialItem>,
     tests: List<LessonMaterialItem>

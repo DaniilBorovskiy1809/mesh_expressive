@@ -29,7 +29,7 @@ import ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import ru.mesh.expressive.util.DateUtils
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
     val selectedHw by viewModel.selectedHomeworkForDetails.collectAsState()
@@ -338,6 +338,16 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     },
                                     onOpenResult = { url ->
                                         viewModel.openCdzResult(url, "${hw.subject}: ${testMat.title}")
+                                    },
+                                    onOpenInBrowser = { url ->
+                                        viewModel.openTestInBrowser(
+                                            url = url,
+                                            homeworkEntryId = hw.homeworkEntryId
+                                                ?: hw.homeworkEntryStudentId
+                                                ?: hw.id.toLongOrNull(),
+                                            materialUuid = hw.materialRefs?.getOrNull(idx)?.uuid
+                                                ?: hw.materialRefs?.firstOrNull()?.uuid
+                                        )
                                     }
                                 )
                             }
@@ -353,8 +363,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                     Icon(
@@ -382,9 +391,15 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                         )
                                     }
                                 }
-                                val directUrl = hw.digitalTestUrl?.takeIf { it.isNotBlank() }
-                                when {
-                                    directUrl != null -> {
+                            }
+                            val directUrl = hw.digitalTestUrl?.takeIf { it.isNotBlank() }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            when {
+                                directUrl != null -> {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         Button(
                                             onClick = {
                                                 viewModel.openTestExecution(
@@ -400,26 +415,46 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                         ) {
                                             Text("Выполнить", style = MaterialTheme.typography.labelMedium)
                                         }
-                                    }
-                                    isLoadingMaterials -> {
                                         FilledTonalButton(
-                                            onClick = {},
-                                            enabled = false,
+                                            onClick = {
+                                                viewModel.openTestInBrowser(
+                                                    url = directUrl,
+                                                    homeworkEntryId = hw.homeworkEntryId
+                                                        ?: hw.homeworkEntryStudentId
+                                                        ?: hw.id.toLongOrNull(),
+                                                    materialUuid = hw.materialRefs?.firstOrNull()?.uuid
+                                                )
+                                            },
                                             shape = PillShape
                                         ) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(14.dp),
-                                                strokeWidth = 2.dp
+                                            Icon(
+                                                Icons.Rounded.OpenInBrowser,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
                                             )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("В браузере", style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
-                                    else -> {
-                                        FilledTonalButton(
-                                            onClick = { viewModel.openHomeworkDetails(hw, forceRefresh = true) },
-                                            shape = PillShape
-                                        ) {
-                                            Text("Повторить", style = MaterialTheme.typography.labelMedium)
-                                        }
+                                }
+                                isLoadingMaterials -> {
+                                    FilledTonalButton(
+                                        onClick = {},
+                                        enabled = false,
+                                        shape = PillShape
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(14.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    FilledTonalButton(
+                                        onClick = { viewModel.openHomeworkDetails(hw, forceRefresh = true) },
+                                        shape = PillShape
+                                    ) {
+                                        Text("Повторить", style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
                             }

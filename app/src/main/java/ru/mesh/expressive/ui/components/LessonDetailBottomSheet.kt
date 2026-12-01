@@ -781,6 +781,9 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     },
                                     onOpenResult = { url ->
                                         viewModel.openCdzResult(url, "${lesson.subject}: ${testMat.title}")
+                                    },
+                                    onOpenInBrowser = { url ->
+                                        viewModel.openTestInBrowser(url)
                                     }
                                 )
                             }
@@ -1689,11 +1692,13 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DigitalTestMaterialRow(
     testMat: ru.mesh.expressive.data.model.LessonMaterialItem,
     onOpen: (String) -> Unit,
-    onOpenResult: ((String) -> Unit)? = null
+    onOpenResult: ((String) -> Unit)? = null,
+    onOpenInBrowser: ((String) -> Unit)? = null
 ) {
     val isDark = isSystemInDarkTheme()
     val hasCompletionStatus = testMat.isDone || testMat.needsReview
@@ -1701,94 +1706,112 @@ fun DigitalTestMaterialRow(
     val resultUrl = testMat.resultUrl?.takeIf { CdzResultUrl.isResultUrl(it) }
         ?: rawUrl?.takeIf { CdzResultUrl.isResultUrl(it) }
     val launchUrl = rawUrl?.takeIf { !CdzResultUrl.isResultUrl(it) }
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .padding(vertical = 4.dp)
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+        Text(
+            text = testMat.title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Text(
-                text = testMat.title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
+                text = testMat.typeName,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = testMat.typeName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (testMat.isDone) {
-                    val statusLabel = if (!testMat.resultScoreText.isNullOrBlank()) {
-                        "Выполнено • ${testMat.resultScoreText}"
-                    } else {
-                        "Выполнено"
-                    }
-                    Surface(
-                        shape = PillShape,
-                        color = if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
-                    ) {
-                        Text(
-                            text = statusLabel,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isDark) ScoreGreenDark else ScoreGreenLight
-                        )
-                    }
-                } else if (testMat.needsReview) {
-                    Surface(
-                        shape = PillShape,
-                        color = if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight
-                    ) {
-                        Text(
-                            text = "На проверке",
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isDark) ScoreOrangeDark else ScoreOrangeLight
-                        )
-                    }
+            if (testMat.isDone) {
+                val statusLabel = if (!testMat.resultScoreText.isNullOrBlank()) {
+                    "Выполнено • ${testMat.resultScoreText}"
+                } else {
+                    "Выполнено"
+                }
+                Surface(
+                    shape = PillShape,
+                    color = if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
+                ) {
+                    Text(
+                        text = statusLabel,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isDark) ScoreGreenDark else ScoreGreenLight
+                    )
+                }
+            } else if (testMat.needsReview) {
+                Surface(
+                    shape = PillShape,
+                    color = if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight
+                ) {
+                    Text(
+                        text = "На проверке",
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isDark) ScoreOrangeDark else ScoreOrangeLight
+                    )
                 }
             }
         }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (launchUrl != null) {
-                if (hasCompletionStatus) {
-                    FilledTonalButton(
-                        onClick = { onOpen(launchUrl) },
-                        shape = PillShape,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                    ) {
-                        Text("Открыть", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    }
-                } else {
-                    Button(
-                        onClick = { onOpen(launchUrl) },
-                        shape = PillShape,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                    ) {
-                        Text("Выполнить", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        if (launchUrl != null || (resultUrl != null && onOpenResult != null)) {
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (launchUrl != null) {
+                    if (hasCompletionStatus) {
+                        FilledTonalButton(
+                            onClick = { onOpen(launchUrl) },
+                            shape = PillShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                        ) {
+                            Text("Открыть", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Button(
+                            onClick = { onOpen(launchUrl) },
+                            shape = PillShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                        ) {
+                            Text("Выполнить", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
-            }
-            if (resultUrl != null && onOpenResult != null) {
-                FilledTonalButton(
-                    onClick = { onOpenResult(resultUrl) },
-                    shape = PillShape,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                ) {
-                    Text("Результат", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                if (launchUrl != null && onOpenInBrowser != null) {
+                    FilledTonalButton(
+                        onClick = { onOpenInBrowser(launchUrl) },
+                        shape = PillShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.OpenInBrowser,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            if (hasCompletionStatus) "В браузере" else "Решить в браузере",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                if (resultUrl != null && onOpenResult != null) {
+                    FilledTonalButton(
+                        onClick = { onOpenResult(resultUrl) },
+                        shape = PillShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                    ) {
+                        Text("Результат", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

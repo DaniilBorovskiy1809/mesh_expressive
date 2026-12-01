@@ -34,6 +34,7 @@ import ru.mesh.expressive.data.repository.MeshRepository
 import ru.mesh.expressive.data.repository.MoskvenokException
 import ru.mesh.expressive.data.repository.MoskvenokRepository
 import ru.mesh.expressive.data.repository.MoskvenokUiState
+import ru.mesh.expressive.data.repository.browserTargetForLaunch
 
 enum class MainTab {
     DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, ATTENDANCE, MEALS, MOSKVENOK, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
@@ -2480,6 +2481,35 @@ class MeshMainViewModel(
                 repository.refreshGamificationWorks()
             }
         }
+    }
+
+    // Ссылка, которую нужно открыть во внешнем браузере. Резолвится тем же
+    // способом, что и внутренний запуск теста, чтобы браузер получил свежий
+    // launcher, а не устаревший URL из карточки.
+    private val _pendingExternalUrl = MutableStateFlow<String?>(null)
+    val pendingExternalUrl: StateFlow<String?> = _pendingExternalUrl.asStateFlow()
+
+    fun openTestInBrowser(
+        url: String,
+        title: String = "Результат ЦДЗ",
+        homeworkEntryId: Long? = null,
+        materialUuid: String? = null
+    ) {
+        if (url.isBlank()) return
+        // Сохранённый результат ЦДЗ остаётся нативным и здесь.
+        if (CdzResultUrl.isResultUrl(url)) {
+            openCdzResult(url, title)
+            return
+        }
+        viewModelScope.launch {
+            val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid)
+            val target = browserTargetForLaunch(resolvedUrl.ifBlank { url })
+            _pendingExternalUrl.value = target
+        }
+    }
+
+    fun consumePendingExternalUrl() {
+        _pendingExternalUrl.value = null
     }
 
     private val _isDownloadingFile = MutableStateFlow(false)
