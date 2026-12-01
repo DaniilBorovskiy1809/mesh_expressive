@@ -466,6 +466,7 @@ class CdzSolveClient private constructor(
                 }
             }
             mineJson.add("attempts", attempts)
+            mineJson
         }
 
     private fun parseRefreshPayload(raw: String): CdzRefreshPayload? {

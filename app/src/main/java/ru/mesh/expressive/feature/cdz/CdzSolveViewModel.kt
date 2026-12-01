@@ -347,7 +347,7 @@ class CdzSolveViewModel(
             } catch (_: Exception) {
                 continue
             }
-            previous += parseResultTasks(raw)
+            previous += parseResultTasks(JSONObject(raw.toString()))
             val pending = parsed.count { task ->
                 task.serverAnswer == null && task.id !in saved &&
                     !hasAnswer(draft[task.id] ?: JSONObject())
