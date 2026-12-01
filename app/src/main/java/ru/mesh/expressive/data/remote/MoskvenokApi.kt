@@ -127,6 +127,14 @@ object MoskvenokApi {
      * POST /settings/docs заменяет настройки целиком. Поэтому перед сохранением
      * нужно сохранить все уже подключённые сервисы из GET /settings/docs.
      */
+    /**
+     * Защита от разрушительного POST: если сервер не вернул ни одного списка,
+     * это не «пустые настройки», а ошибка ответа. Сохранять в таком случае
+     * только `{profile:[22],favorites:[22]}` нельзя.
+     */
+    fun canMergeSettings(settings: MoskvenokSettings?): Boolean =
+        settings != null && (settings.profile != null || settings.favorites != null)
+
     fun withDocEnabled(
         settings: MoskvenokSettings,
         docId: Int = MOSKVENOK_DOC_ID

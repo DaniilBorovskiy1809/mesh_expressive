@@ -47,4 +47,12 @@ class MoskvenokApiTest {
         assertFalse(MoskvenokApi.isDocEnabled(MoskvenokSettings(profile = listOf(1, 7))))
         assertFalse(MoskvenokApi.isDocEnabled(null))
     }
+
+    @Test
+    fun `settings without either list are rejected before saving`() {
+        assertFalse(MoskvenokApi.canMergeSettings(null))
+        assertFalse(MoskvenokApi.canMergeSettings(MoskvenokSettings()))
+        assertTrue(MoskvenokApi.canMergeSettings(MoskvenokSettings(profile = emptyList())))
+        assertTrue(MoskvenokApi.canMergeSettings(MoskvenokSettings(favorites = emptyList())))
+    }
 }

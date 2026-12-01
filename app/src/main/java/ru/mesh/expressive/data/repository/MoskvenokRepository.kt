@@ -118,6 +118,12 @@ class MoskvenokRepository(
     suspend fun enable(): MoskvenokSnapshot = withContext(Dispatchers.IO) {
         withSessionRetry { session ->
             val current = fetchSettings(session)
+            if (!MoskvenokApi.canMergeSettings(current)) {
+                throw MoskvenokException(
+                    "Сервер вернул пустые настройки сервисов. " +
+                        "Включение отменено, чтобы не отключить остальные сервисы."
+                )
+            }
             val merged = MoskvenokApi.withDocEnabled(current)
             saveSettings(session, merged)
         }
