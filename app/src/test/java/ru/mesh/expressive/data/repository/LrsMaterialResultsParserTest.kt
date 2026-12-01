@@ -51,6 +51,56 @@ class LrsMaterialResultsParserTest {
     }
 
     @Test
+    fun `response without context is mapped to the requested material id`() {
+        val json = """
+            {
+              "content": [
+                {
+                  "final": true,
+                  "status": 2,
+                  "url_details": "https://uchebnik.mos.ru/exam/challenge/10/attempt/20"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = parseLrsResultsMap(JsonParser.parseString(json), fallbackMaterialId = "mat-1")
+
+        assertTrue(parsed["mat-1"]?.isDone == true)
+        assertEquals(
+            "https://uchebnik.mos.ru/exam/challenge/10/attempt/20",
+            parsed["mat-1"]?.resultUrl
+        )
+    }
+
+    @Test
+    fun `final attempt without a recommended mark still counts as done and keeps its result URL`() {
+        val json = """
+            {
+              "content": [
+                {
+                  "context": { "material_id": "mat-1" },
+                  "final": true,
+                  "status": 1,
+                  "recommended_mark": null,
+                  "recommended_mark_scale": null,
+                  "url_details": "https://uchebnik.mos.ru/exam/challenge/10/attempt/20"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = parseLrsResultsMap(JsonParser.parseString(json))
+
+        val mat1 = parsed["mat-1"]!!
+        assertTrue(mat1.isDone)
+        assertEquals(
+            "https://uchebnik.mos.ru/exam/challenge/10/attempt/20",
+            mat1.resultUrl
+        )
+    }
+
+    @Test
     fun `parseLrsResultsMap keeps a native result URL from a saved attempt`() {
         val json = """
             {

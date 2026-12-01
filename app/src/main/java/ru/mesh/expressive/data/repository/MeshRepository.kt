@@ -2398,6 +2398,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                         HomeworkItem(
                             id = item.homeworkEntryStudentId?.toString()
                                 ?: "hw_${item.lessonId ?: 0}_${item.subjectId ?: 0}_${dueDate}_${idx}",
+                            homeworkEntryId = item.homeworkEntryId,
                             homeworkEntryStudentId = item.homeworkEntryStudentId,
                             lessonId = item.lessonId,
                             subject = item.subjectName ?: "Предмет",
@@ -4649,12 +4650,15 @@ class MeshRepository(val sessionManager: SessionManager) {
                     } catch (_: Exception) {}
                 }
 
-                val lrsWorkIds = rawMaterialEntries.mapNotNull { (_, isHw, hwIds) ->
-                    if (isHw) hwIds.second ?: hwIds.first else null
+                val lrsLookups = rawMaterialEntries.mapNotNull { (mat, isHw, hwIds) ->
+                    if (!isHw) return@mapNotNull null
+                    val workId = hwIds.second ?: hwIds.first ?: return@mapNotNull null
+                    val materialId = mat.uuid?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    LrsLookup(workId = workId, materialId = materialId)
                 }
-                val lrsResultsMap = if (lrsWorkIds.isNotEmpty() && !bearerToken.isNullOrBlank() && effectiveGuid.isNotBlank()) {
+                val lrsResultsMap = if (lrsLookups.isNotEmpty() && !bearerToken.isNullOrBlank() && effectiveGuid.isNotBlank()) {
                     fetchLrsMaterialResults(
-                        workIds = lrsWorkIds,
+                        lookups = lrsLookups,
                         bearerToken = bearerToken,
                         personGuid = effectiveGuid
                     )
@@ -4884,11 +4888,17 @@ class MeshRepository(val sessionManager: SessionManager) {
 
         val effectiveGuid = sessionManager.cachedProfile?.contingentGuid?.takeIf { it.isNotBlank() }
             ?: _studentProfile.value.contingentGuid
-        val lrsWorkIds = (listOfNotNull(homework.homeworkEntryStudentId) + refs.mapNotNull { it.homeworkEntryStudentId })
-            .distinct()
-        val lrsResultsMap = if (lrsWorkIds.isNotEmpty() && effectiveGuid.isNotBlank()) {
+        val lrsWorkId = homework.homeworkEntryId ?: homework.homeworkEntryStudentId
+        val lrsLookups = if (lrsWorkId != null) {
+            refs.mapNotNull { ref ->
+                ref.uuid.takeIf { it.isNotBlank() }?.let { LrsLookup(workId = lrsWorkId, materialId = it) }
+            }
+        } else {
+            emptyList()
+        }
+        val lrsResultsMap = if (lrsLookups.isNotEmpty() && effectiveGuid.isNotBlank()) {
             fetchLrsMaterialResults(
-                workIds = lrsWorkIds,
+                lookups = lrsLookups,
                 bearerToken = bearerToken,
                 personGuid = effectiveGuid
             )
@@ -5046,18 +5056,30 @@ class MeshRepository(val sessionManager: SessionManager) {
         fileMaterials.distinctBy { "${it.title}_${it.url}" } to testMaterials.distinctBy { "${it.title}_${it.url}" }
     }
 
+    private data class LrsLookup(
+        val workId: Long,
+        val materialId: String
+    )
+
+    /**
+     * LRS ищет попытку по паре `work_id` (homework_entry_id) + `material_id`
+     * (UUID материала). Без `material_id` ответ не содержит `context` нужного
+     * материала, поэтому статус и `url_details` терялись.
+     */
     private suspend fun fetchLrsMaterialResults(
-        workIds: List<Long>,
+        lookups: List<LrsLookup>,
         bearerToken: String,
         personGuid: String
     ): Map<String, LrsMaterialStatus> {
         val merged = mutableMapOf<String, LrsMaterialStatus>()
-        for (workId in workIds.distinct().filter { it > 0L }) {
+        for (lookup in lookups.distinctBy { "${it.workId}_${it.materialId}" }) {
+            if (lookup.workId <= 0L || lookup.materialId.isBlank()) continue
             try {
                 val contextJson = org.json.JSONObject()
+                    .put("material_id", lookup.materialId)
                     .put("person_id", personGuid)
-                    .put("work_id", workId.toString())
-                    .put("work_type", 1)
+                    .put("work_type", "1")
+                    .put("work_id", lookup.workId)
                     .toString()
                 val resp = MeshExtendedNetworkClient.messagesAndKnowledgeApi.getLrsResults(
                     token = bearerToken,
@@ -5067,7 +5089,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                     page = 0
                 )
                 if (resp.isSuccessful && resp.body() != null) {
-                    val parsed = parseLrsMaterialResultsJson(resp.body())
+                    val parsed = parseLrsMaterialResultsJson(resp.body(), lookup.materialId)
                     parsed.forEach { (matId, status) ->
                         val prev = merged[matId]
                         if (prev == null || status.bestScore > prev.bestScore || (!prev.isDone && status.isDone)) {
@@ -5080,8 +5102,11 @@ class MeshRepository(val sessionManager: SessionManager) {
         return merged
     }
 
-    internal fun parseLrsMaterialResultsJson(root: com.google.gson.JsonElement?): Map<String, LrsMaterialStatus> =
-        ru.mesh.expressive.data.repository.parseLrsResultsMap(root)
+    internal fun parseLrsMaterialResultsJson(
+        root: com.google.gson.JsonElement?,
+        fallbackMaterialId: String? = null
+    ): Map<String, LrsMaterialStatus> =
+        ru.mesh.expressive.data.repository.parseLrsResultsMap(root, fallbackMaterialId)
 
     fun updateHomeworkWithMaterials(
         homeworkId: String,
@@ -7689,7 +7714,10 @@ internal data class LrsMaterialStatus(
     val resultUrl: String? = null
 )
 
-internal fun parseLrsResultsMap(root: com.google.gson.JsonElement?): Map<String, LrsMaterialStatus> {
+internal fun parseLrsResultsMap(
+    root: com.google.gson.JsonElement?,
+    fallbackMaterialId: String? = null
+): Map<String, LrsMaterialStatus> {
     if (root == null || root.isJsonNull) return emptyMap()
     val items = when {
         root.isJsonArray -> root.asJsonArray
@@ -7704,17 +7732,20 @@ internal fun parseLrsResultsMap(root: com.google.gson.JsonElement?): Map<String,
         val obj = el.asJsonObject
         val materialId = obj.get("context")?.takeIf { it.isJsonObject }?.asJsonObject
             ?.get("material_id")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
-            ?.asString?.takeIf { it.isNotBlank() } ?: continue
+            ?.asString?.takeIf { it.isNotBlank() }
+            ?: fallbackMaterialId?.takeIf { it.isNotBlank() }
+            ?: continue
 
         val statusEl = obj.get("status")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
         val statusInt = statusEl?.asJsonPrimitive?.takeIf { it.isNumber }?.asInt
         val statusStr = statusEl?.asJsonPrimitive?.takeIf { it.isString }?.asString
+        val isFinal = obj.get("final")
+            ?.takeIf { !it.isJsonNull && it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }
+            ?.asBoolean == true
 
         val needsReview = statusInt == 1 || statusInt == 3 ||
             statusStr.equals("allHomeworksWithoutDetailedAnswerChecked", ignoreCase = true) ||
             statusStr.equals("finalResults", ignoreCase = true)
-        val isDone = statusInt == 2 ||
-            statusStr.equals("allHomeworksChecked", ignoreCase = true)
 
         val recMark = obj.get("recommended_mark")?.takeIf { !it.isJsonNull && it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble
         val recScale = obj.get("recommended_mark_scale")?.takeIf { !it.isJsonNull && it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble
@@ -7723,6 +7754,14 @@ internal fun parseLrsResultsMap(root: com.google.gson.JsonElement?): Map<String,
             ?.asString
             ?.trim()
             ?.takeIf { CdzResultUrl.isResultUrl(it) }
+
+        // `final:true` — основной признак завершённой попытки в LRS. Раньше он
+        // игнорировался, поэтому сохранённая попытка без recommended_mark
+        // отбрасывалась вместе с url_details, и карточка открывала WebView.
+        val isDone = statusInt == 2 ||
+            statusStr.equals("allHomeworksChecked", ignoreCase = true) ||
+            isFinal ||
+            resultUrl != null
 
         if (!isDone && !needsReview && recMark == null) continue
 

@@ -41,6 +41,7 @@ import coil.request.ImageRequest
 import ru.mesh.expressive.data.model.AcademicClassRankItem
 import ru.mesh.expressive.data.model.LessonScheduleItem
 import ru.mesh.expressive.data.model.MarkDateFormatter
+import ru.mesh.expressive.data.remote.CdzResultUrl
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 
@@ -1833,7 +1834,10 @@ fun DigitalTestMaterialRow(
 ) {
     val isDark = isSystemInDarkTheme()
     val hasCompletionStatus = testMat.isDone || testMat.needsReview
-    val resultUrl = testMat.resultUrl?.takeIf { it.isNotBlank() }
+    val rawUrl = testMat.url?.takeIf { it.isNotBlank() }
+    val resultUrl = testMat.resultUrl?.takeIf { CdzResultUrl.isResultUrl(it) }
+        ?: rawUrl?.takeIf { CdzResultUrl.isResultUrl(it) }
+    val launchUrl = rawUrl?.takeIf { !CdzResultUrl.isResultUrl(it) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1892,30 +1896,36 @@ fun DigitalTestMaterialRow(
                 }
             }
         }
-        if (hasCompletionStatus && resultUrl != null && onOpenResult != null) {
-            FilledTonalButton(
-                onClick = { onOpenResult(resultUrl) },
-                shape = PillShape,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-            ) {
-                Text("Результат", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-            }
-        } else if (!testMat.url.isNullOrBlank()) {
-            if (hasCompletionStatus) {
-                FilledTonalButton(
-                    onClick = { onOpen(testMat.url) },
-                    shape = PillShape,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                ) {
-                    Text("Открыть", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (launchUrl != null) {
+                if (hasCompletionStatus) {
+                    FilledTonalButton(
+                        onClick = { onOpen(launchUrl) },
+                        shape = PillShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                    ) {
+                        Text("Открыть", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Button(
+                        onClick = { onOpen(launchUrl) },
+                        shape = PillShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                    ) {
+                        Text("Выполнить", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
                 }
-            } else {
-                Button(
-                    onClick = { onOpen(testMat.url) },
+            }
+            if (resultUrl != null && onOpenResult != null) {
+                FilledTonalButton(
+                    onClick = { onOpenResult(resultUrl) },
                     shape = PillShape,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
                 ) {
-                    Text("Выполнить", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Text("Результат", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 }
             }
         }

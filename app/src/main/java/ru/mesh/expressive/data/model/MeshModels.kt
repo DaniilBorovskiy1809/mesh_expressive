@@ -342,6 +342,7 @@ data class HomeworkAttachmentDTO(
 )
 
 data class HomeworksShortItemDTO(
+    @SerializedName("homework_entry_id") val homeworkEntryId: Long? = null,
     @SerializedName("homework_entry_student_id") val homeworkEntryStudentId: Long? = null,
     @SerializedName("lesson_id") val lessonId: Long? = null,
     @SerializedName("subject_id") val subjectId: Long? = null,
@@ -505,6 +506,7 @@ data class HomeworkMaterialRef(
 
 data class HomeworkItem(
     val id: String = "",
+    val homeworkEntryId: Long? = null,
     val homeworkEntryStudentId: Long? = null,
     val lessonId: Long? = null,
     val subject: String = "",

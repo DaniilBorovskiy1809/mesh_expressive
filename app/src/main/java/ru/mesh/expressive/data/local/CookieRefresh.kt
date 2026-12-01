@@ -46,10 +46,26 @@ object CookieRefresh {
 
     internal fun isCallbackUrl(url: String): Boolean = url.contains(CALLBACK_MARK)
 
-    /** Accepts either a JSON object (`{"aupd_token":"..."}`) or a `name=value; ...` header. */
+    /**
+     * Accepts a flat JSON object (`{"aupd_token":"..."}`), a browser export
+     * (`[{"name":"aupd_token","value":"..."}]`) or a `name=value; ...` header.
+     */
     fun parseJar(raw: String?): Map<String, String> {
         val text = raw?.trim().orEmpty()
         if (text.isBlank()) return emptyMap()
+        if (text.startsWith("[")) {
+            return runCatching {
+                val array = org.json.JSONArray(text)
+                buildMap {
+                    for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        val name = item.optString("name", "").trim()
+                        val value = item.optString("value", "").trim()
+                        if (name.isNotEmpty() && value.isNotEmpty()) put(name, value)
+                    }
+                }
+            }.getOrDefault(emptyMap())
+        }
         if (text.startsWith("{")) {
             return runCatching {
                 val obj = org.json.JSONObject(text)

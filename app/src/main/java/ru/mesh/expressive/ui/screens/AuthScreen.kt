@@ -309,7 +309,7 @@ fun AuthScreen(
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Вставьте JSON с cookies или строку вида aupd_token=…; session-cookie=…",
+                                        text = "Вставьте cookies из браузера (JSON-экспорт), плоский JSON или строку вида aupd_token=…; session-cookie=…",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

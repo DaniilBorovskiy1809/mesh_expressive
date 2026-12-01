@@ -688,16 +688,15 @@ class MeshMainViewModel(
                     val token = refreshed?.token
                         ?: listOf("aupd_token", "auth_token", "mes_session")
                             .firstNotNullOfOrNull { key ->
-                                jar[key]?.takeIf { TokenUtils.isTokenValidAndNotExpired(it) }
+                                jar[key]?.takeIf { TokenUtils.isFreshJwt(it) }
                             }
-                        ?: TokenUtils.extractValidTokenFromCookies(raw)
                     if (token.isNullOrBlank()) return@runCatching null
                     CookieRefresh.jarToJson(refreshed?.jar ?: jar) to token
                 }.getOrNull()
             }
             _isOAuthLoading.value = false
             if (result == null) {
-                val message = "Cookies не содержат действующий токен МЭШ"
+                val message = "Не удалось обновить токен по cookies. Куки не дали новый aupd_token — войдите по QR."
                 _oAuthError.value = message
                 onResult(false, message)
             } else {
@@ -2413,6 +2412,13 @@ class MeshMainViewModel(
         homeworkEntryId: Long? = null,
         materialUuid: String? = null
     ) {
+        // Сохранённый результат ЦДЗ нельзя открывать в WebView: это обычная
+        // HTML-страница результата, а не запуск теста. Даже если карточка
+        // материала не успела получить LRS-статус, route остаётся нативным.
+        if (CdzResultUrl.isResultUrl(url)) {
+            openCdzResult(url, title)
+            return
+        }
         isGamificationWorkWebView = false
         _activeTestExecutionTitle.value = title
         viewModelScope.launch {

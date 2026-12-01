@@ -12,6 +12,20 @@ class CookieRefreshTest {
     }
 
     @Test
+    fun `parseJar accepts browser export array`() {
+        val jar = CookieRefresh.parseJar(
+            """
+            [
+              {"name":"aupd_token","value":"token","domain":"school.mos.ru"},
+              {"name":"session-cookie","value":"abc","domain":"school.mos.ru"}
+            ]
+            """.trimIndent()
+        )
+        assertEquals("token", jar["aupd_token"])
+        assertEquals("abc", jar["session-cookie"])
+    }
+
+    @Test
     fun `parseJar accepts cookie header and keeps values containing equals`() {
         val jar = CookieRefresh.parseJar("aupd_token=abc.def; session-cookie=x=y")
         assertEquals("abc.def", jar["aupd_token"])

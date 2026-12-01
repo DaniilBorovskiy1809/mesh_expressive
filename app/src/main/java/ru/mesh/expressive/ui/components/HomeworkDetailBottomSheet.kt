@@ -329,7 +329,9 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                         viewModel.openTestExecution(
                                             url = url,
                                             title = "${hw.subject}: ${testMat.title}",
-                                            homeworkEntryId = hw.homeworkEntryStudentId ?: hw.id.toLongOrNull(),
+                                            homeworkEntryId = hw.homeworkEntryId
+                                                ?: hw.homeworkEntryStudentId
+                                                ?: hw.id.toLongOrNull(),
                                             materialUuid = hw.materialRefs?.getOrNull(idx)?.uuid
                                                 ?: hw.materialRefs?.firstOrNull()?.uuid
                                         )
@@ -388,7 +390,9 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                                 viewModel.openTestExecution(
                                                     url = directUrl,
                                                     title = "${hw.subject}: Тест",
-                                                    homeworkEntryId = hw.homeworkEntryStudentId ?: hw.id.toLongOrNull(),
+                                                    homeworkEntryId = hw.homeworkEntryId
+                                                        ?: hw.homeworkEntryStudentId
+                                                        ?: hw.id.toLongOrNull(),
                                                     materialUuid = hw.materialRefs?.firstOrNull()?.uuid
                                                 )
                                             },
