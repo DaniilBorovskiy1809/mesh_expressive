@@ -68,7 +68,10 @@ data class LessonScheduleItem(
     val isControlWork: Boolean = false,
     val lessonFormName: String? = null,
     /** Место проведения: только адрес здания (только для региона колледжа). */
-    val locationInfo: String? = null
+    val locationInfo: String? = null,
+    val beginUtcMs: Long? = null,
+    val endUtcMs: Long? = null,
+    val studentWork: StudentWorkInfo? = null
 ) {
     val isExtraActivity: Boolean
         get() = source.equals("AE", ignoreCase = true) || source.equals("EC", ignoreCase = true)
@@ -111,6 +114,43 @@ data class LessonMaterialItem(
     val resultScoreText: String? = null
 )
 
+data class StudentWorkFileDTO(
+    @SerializedName("id") val id: String? = null,
+    @SerializedName("file_uuid") val fileUuid: String? = null,
+    @SerializedName("file_url") val fileUrl: String? = null,
+    @SerializedName("ordinal") val ordinal: Int? = null,
+    @SerializedName("type") val type: String? = null,
+    @SerializedName("size") val size: Long? = null,
+    @SerializedName("uploaded_by") val uploadedBy: String? = null,
+    @SerializedName("file_name") val fileName: String? = null
+)
+
+data class StudentWorkDTO(
+    @SerializedName("student_work_id") val studentWorkId: Long? = null,
+    @SerializedName("id") val id: Long? = null,
+    @SerializedName("variant") val variant: Int? = null,
+    @SerializedName("files") val files: List<StudentWorkFileDTO>? = null
+)
+
+data class StudentWorkAttachmentInfo(
+    val id: String,
+    val fileName: String,
+    val fileUrl: String,
+    val extension: String,
+    val ordinal: Int,
+    val size: Long,
+    val uploadedBy: String
+) {
+    val isRemovable: Boolean get() = !uploadedBy.equals("teacher", ignoreCase = true)
+    val isImage: Boolean get() = extension.lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif")
+}
+
+data class StudentWorkInfo(
+    val studentWorkId: Long,
+    val variant: Int? = null,
+    val files: List<StudentWorkAttachmentInfo> = emptyList()
+)
+
 data class LessonDetailDTO(
     @SerializedName("id") val id: Long? = null,
     @SerializedName("subject_id") val subjectId: Long? = null,
@@ -123,7 +163,10 @@ data class LessonDetailDTO(
     @SerializedName("lesson_homeworks") val lessonHomeworks: List<LessonDetailHomeworkDTO>? = null,
     @SerializedName("details") val details: LessonDetailInnerDTO? = null,
     @SerializedName("course_lesson_type") val courseLessonType: String? = null,
-    @SerializedName("lesson_type_nsi") val lessonTypeNsi: LessonFormDTO? = null
+    @SerializedName("lesson_type_nsi") val lessonTypeNsi: LessonFormDTO? = null,
+    @SerializedName("begin_utc") val beginUtc: Long? = null,
+    @SerializedName("end_utc") val endUtc: Long? = null,
+    @SerializedName("student_work") val studentWork: StudentWorkDTO? = null
 )
 
 data class LessonFormDTO(
@@ -371,6 +414,8 @@ data class EventCalendarItemDTO(
     @SerializedName("finish_at") val finishAt: String? = null,
     @SerializedName("cancelled") val cancelled: Boolean? = false,
     @SerializedName("replaced") val replaced: Boolean? = false,
+    @SerializedName("is_replaced") val isReplacedField: Boolean? = null,
+    @SerializedName("replacement_groups_ids") val replacementGroupsIds: List<Long>? = null,
     @SerializedName("is_missed_lesson") val isMissedLesson: Boolean? = false,
     @SerializedName("lesson_type") val lessonType: String? = null,
     @SerializedName("room_name") val roomName: String? = null,
@@ -1729,3 +1774,35 @@ data class AeGroupItem(
     val teacherName: String = "",
     val scheduleText: String = ""
 )
+
+enum class DashboardBlockType(
+    val title: String,
+    val subtitle: String,
+    val isCompact: Boolean,
+    val collegeOnly: Boolean = false
+) {
+    PROFILE_HEADER("Профиль", "Имя, класс и учебное заведение", isCompact = false),
+    GPA_CARD("Средний балл", "Текущий средний балл и переход к оценкам", isCompact = true),
+    MEALS_CARD("Москвёнок", "Баланс карты питания", isCompact = true),
+    COLLEGE_STUDENT_CARD("Студенческий", "QR-код и номер билета", isCompact = true, collegeOnly = true),
+    COLLEGE_GRADEBOOK_CARD("Зачётка", "Аттестация и ГИА", isCompact = true, collegeOnly = true),
+    RECENT_MARKS("Последние оценки", "Горизонтальная лента с указанием предмета", isCompact = false),
+    SCHEDULE("Расписание", "Уроки на сегодня и завтра", isCompact = false),
+    HOMEWORK("Домашние задания", "Ближайшие невыполненные задания", isCompact = false),
+    VACATIONS("Каникулы", "Ближайший период отдыха", isCompact = false);
+
+    companion object {
+        fun defaultOrder(isCollegeRegion: Boolean): List<DashboardBlockType> = buildList {
+            add(PROFILE_HEADER)
+            add(GPA_CARD)
+            add(MEALS_CARD)
+            if (isCollegeRegion) {
+                add(COLLEGE_STUDENT_CARD)
+                add(COLLEGE_GRADEBOOK_CARD)
+            }
+            add(SCHEDULE)
+            add(HOMEWORK)
+            add(VACATIONS)
+        }
+    }
+}

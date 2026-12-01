@@ -908,9 +908,6 @@ object GosuslugiApiClient {
                 if (cookieMap.isNotEmpty()) {
                     builder.header("Cookie", cookieMap.entries.joinToString("; ") { "${it.key}=${it.value}" })
                 }
-                if (accessToken.isNotBlank()) {
-                    builder.header("Authorization", "Bearer $accessToken")
-                }
 
                 val req = builder.build()
                 val resp = chain.proceed(req)

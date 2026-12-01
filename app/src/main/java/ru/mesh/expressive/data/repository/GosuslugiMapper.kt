@@ -704,11 +704,27 @@ object GosuslugiMapper {
         endDate: String
     ): List<PeriodScheduleItemDTO> {
         val periods = classes.maxByOrNull { it.academYear ?: 0 }?.periods.orEmpty()
-        val nonStudyRanges = periods.filter { it.periodIsStudy == false }.mapNotNull { p ->
+        // В ru.gosuslugi.school (rq.c / HolidaysHolderImpl) периоды с period_is_study == false/null — это учебные периоды,
+        // а каникулы определяются как промежутки между учебными периодами (внутри границ учебного года).
+        val explicitVacationRanges = periods.filter {
+            it.periodTypeValue?.contains("каникул", ignoreCase = true) == true
+        }.mapNotNull { p ->
             val s = extractDate(p.periodStartDate)
             val e = extractDate(p.periodEndDate)
             if (s.isNotBlank() && e.isNotBlank()) Triple(s, e, p.periodTypeValue ?: "Каникулы") else null
         }
+
+        val studyRanges = periods.filter {
+            (it.periodIsStudy == false || it.periodIsStudy == null) &&
+                it.periodTypeValue?.contains("каникул", ignoreCase = true) != true
+        }.mapNotNull { p ->
+            val s = extractDate(p.periodStartDate)
+            val e = extractDate(p.periodEndDate)
+            if (s.isNotBlank() && e.isNotBlank()) s to e else null
+        }
+
+        val yearMinStart = studyRanges.minOfOrNull { it.first }
+        val yearMaxEnd = studyRanges.maxOfOrNull { it.second }
 
         val start = runCatching { LocalDate.parse(startDate.take(10)) }.getOrNull() ?: return emptyList()
         val end = runCatching { LocalDate.parse(endDate.take(10)) }.getOrNull() ?: return emptyList()
@@ -718,11 +734,22 @@ object GosuslugiMapper {
         var cursor = start
         while (!cursor.isAfter(end)) {
             val dStr = cursor.format(isoDateFormatter)
-            val vacation = nonStudyRanges.firstOrNull { dStr >= it.first && dStr <= it.second }
-            if (vacation != null) {
-                result.add(PeriodScheduleItemDTO(date = dStr, type = "vacation", title = vacation.third))
-            } else {
-                result.add(PeriodScheduleItemDTO(date = dStr, type = "workday", title = ""))
+            val explicitVac = explicitVacationRanges.firstOrNull { dStr >= it.first && dStr <= it.second }
+            val inStudyRange = studyRanges.any { dStr >= it.first && dStr <= it.second }
+            val betweenStudyPeriods = studyRanges.isNotEmpty() &&
+                yearMinStart != null && yearMaxEnd != null &&
+                dStr >= yearMinStart && dStr <= yearMaxEnd && !inStudyRange
+
+            when {
+                explicitVac != null -> {
+                    result.add(PeriodScheduleItemDTO(date = dStr, type = "vacation", title = explicitVac.third))
+                }
+                betweenStudyPeriods -> {
+                    result.add(PeriodScheduleItemDTO(date = dStr, type = "vacation", title = "Каникулы"))
+                }
+                else -> {
+                    result.add(PeriodScheduleItemDTO(date = dStr, type = "workday", title = ""))
+                }
             }
             cursor = cursor.plusDays(1)
         }

@@ -450,11 +450,18 @@ class SessionManager(context: Context) {
             ?: "DASHBOARD,SCHEDULE,HOMEWORK,MARKS"
         set(value) = prefs.edit().putString("dock_tabs_order", value).apply()
 
+    var dashboardBlocksOrder: String?
+        get() = prefs.getString("dashboard_blocks_order", null)
+        set(value) {
+            if (value == null) prefs.edit().remove("dashboard_blocks_order").apply()
+            else prefs.edit().putString("dashboard_blocks_order", value).apply()
+        }
+
     var drawerVisibleTabs: String
         get() = prefs.getString(
             "drawer_visible_tabs",
-            "MEALS,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,PORTFOLIO,GIFTS,RATING,SETTINGS"
-        ) ?: "MEALS,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,PORTFOLIO,GIFTS,RATING,SETTINGS"
+            "MEALS,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,WORKBOOK,PORTFOLIO,GIFTS,RATING,SETTINGS"
+        ) ?: "MEALS,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,WORKBOOK,PORTFOLIO,GIFTS,RATING,SETTINGS"
         set(value) = prefs.edit().putString("drawer_visible_tabs", value).apply()
 
     var migratedSoftSkillsDrawerV1: Boolean
@@ -468,6 +475,10 @@ class SessionManager(context: Context) {
     var migratedCirclesDrawerV1: Boolean
         get() = prefs.getBoolean("migrated_circles_drawer_v1", false)
         set(value) = prefs.edit().putBoolean("migrated_circles_drawer_v1", value).apply()
+
+    var migratedWorkbookDrawerV1: Boolean
+        get() = prefs.getBoolean("migrated_workbook_drawer_v1", false)
+        set(value) = prefs.edit().putBoolean("migrated_workbook_drawer_v1", value).apply()
 
     var studyPeriodMode: String
         get() = prefs.getString("study_period_mode", "AUTO") ?: "AUTO"
@@ -715,7 +726,7 @@ class SessionManager(context: Context) {
         set(value) = prefs.edit().putBoolean("marks_notify_quiet_hours", value).apply()
 
     var marksNotifyIntervalMin: Int
-        get() = prefs.getInt("marks_notify_interval_min", 5)
+        get() = prefs.getInt("marks_notify_interval_min", 2)
         set(value) = prefs.edit().putInt("marks_notify_interval_min", value).apply()
 
     var marksNotifySeenIds: Set<String>
