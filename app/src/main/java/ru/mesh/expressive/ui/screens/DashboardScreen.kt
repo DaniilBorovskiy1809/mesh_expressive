@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.mesh.expressive.data.model.*
@@ -206,6 +207,7 @@ fun DashboardContent(
     var pendingScrollToBlock by remember { mutableStateOf<DashboardBlockType?>(null) }
 
     var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var rootSizePx by remember { mutableStateOf(IntSize.Zero) }
     var gridBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var trashBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     val blockBounds = remember { mutableStateMapOf<DashboardBlockType, Rect>() }
@@ -213,7 +215,7 @@ fun DashboardContent(
     var draggedBlock by remember { mutableStateOf<DashboardBlockType?>(null) }
     var dragInitialBounds by remember { mutableStateOf(Rect.Zero) }
     var dragStartRootPos by remember { mutableStateOf(Offset.Zero) }
-    var dragDelta by remember { mutableStateOf(Offset.Zero) }
+    var dragCurrentRootPos by remember { mutableStateOf(Offset.Zero) }
     var isOverTrash by remember { mutableStateOf(false) }
     var lastSwapAtMs by remember { mutableLongStateOf(0L) }
     var lastSwappedWith by remember { mutableStateOf<DashboardBlockType?>(null) }
@@ -224,7 +226,7 @@ fun DashboardContent(
         if (!isEditMode) {
             isAddMenuOpen = false
             draggedBlock = null
-            dragDelta = Offset.Zero
+            dragCurrentRootPos = Offset.Zero
             isOverTrash = false
         }
     }
@@ -240,26 +242,31 @@ fun DashboardContent(
         }
     }
 
-    // Плавный симметричный автоскролл сетки при поднесении элемента к верхнему или нижнему краю
+    // Плавный симметричный автоскролл сетки при поднесении пальца к краю (без конфликта с корзиной)
     LaunchedEffect(draggedBlock) {
         val activeBlock = draggedBlock ?: return@LaunchedEffect
-        val edgeZonePx = density.run { 96.dp.toPx() }
-        val bottomDockClearancePx = density.run { 152.dp.toPx() }
-        val minStepPx = density.run { 3.5.dp.toPx() }
-        val maxStepPx = density.run { 9.dp.toPx() }
+        val edgeZonePx = density.run { 56.dp.toPx() }
+        val minStepPx = density.run { 2.5.dp.toPx() }
+        val maxStepPx = density.run { 7.dp.toPx() }
+        val fallbackTrashTopOffset = density.run { 104.dp.toPx() }
         while (draggedBlock == activeBlock) {
             if (!isOverTrash && gridBoundsInRoot != Rect.Zero) {
-                val pointerY = dragStartRootPos.y + dragDelta.y
+                val pointerY = dragCurrentRootPos.y
                 val topTriggerY = gridBoundsInRoot.top + edgeZonePx
-                val bottomTriggerY = gridBoundsInRoot.bottom - bottomDockClearancePx
+                val trashTop = if (trashBoundsInRoot != Rect.Zero) {
+                    trashBoundsInRoot.top
+                } else {
+                    gridBoundsInRoot.bottom - fallbackTrashTopOffset
+                }
+                val bottomTriggerY = trashTop - edgeZonePx
                 when {
-                    pointerY < topTriggerY -> {
-                        val fraction = ((topTriggerY - pointerY) / edgeZonePx).coerceIn(0.2f, 1f)
+                    pointerY < topTriggerY && gridState.canScrollBackward -> {
+                        val fraction = ((topTriggerY - pointerY) / edgeZonePx).coerceIn(0f, 1f)
                         val step = minStepPx + (maxStepPx - minStepPx) * fraction
                         gridState.scrollBy(-step)
                     }
-                    pointerY > bottomTriggerY -> {
-                        val fraction = ((pointerY - bottomTriggerY) / edgeZonePx).coerceIn(0.2f, 1f)
+                    pointerY > bottomTriggerY && pointerY < trashTop && gridState.canScrollForward -> {
+                        val fraction = ((pointerY - bottomTriggerY) / edgeZonePx).coerceIn(0f, 1f)
                         val step = minStepPx + (maxStepPx - minStepPx) * fraction
                         gridState.scrollBy(step)
                     }
@@ -282,6 +289,7 @@ fun DashboardContent(
             .fillMaxSize()
             .onGloballyPositioned { coords ->
                 rootOriginInRoot = coords.boundsInRoot().topLeft
+                rootSizePx = coords.size
             }
     ) {
         ExpressivePullToRefreshBox(
@@ -468,22 +476,15 @@ fun DashboardContent(
                             isAddMenuOpen = false
                             draggedBlock = block
                             dragStartRootPos = startRootPos
+                            dragCurrentRootPos = startRootPos
                             dragInitialBounds = cardBounds
-                            dragDelta = Offset.Zero
                             isOverTrash = false
                             lastSwappedWith = null
                         },
-                        onDragDelta = { delta ->
-                            dragDelta += delta
-                            val pointerRoot = dragStartRootPos + dragDelta
-                            val maxGhostPx = density.run { 340.dp.toPx() }
-                            val ghostTopLeft = dragInitialBounds.topLeft + dragDelta
-                            val ghostCenter = Offset(
-                                ghostTopLeft.x + dragInitialBounds.width / 2f,
-                                ghostTopLeft.y + dragInitialBounds.height.coerceAtMost(maxGhostPx) / 2f
-                            )
+                        onDragMove = { currentRootPos ->
+                            dragCurrentRootPos = currentRootPos
                             val hoveringTrash = trashBoundsInRoot != Rect.Zero &&
-                                (trashBoundsInRoot.contains(pointerRoot) || trashBoundsInRoot.contains(ghostCenter))
+                                trashBoundsInRoot.contains(currentRootPos)
                             if (hoveringTrash != isOverTrash) {
                                 if (hoveringTrash) {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -493,7 +494,7 @@ fun DashboardContent(
 
                             if (!hoveringTrash && draggedBlock != null) {
                                 val prevTarget = lastSwappedWith
-                                if (prevTarget != null && blockBounds[prevTarget]?.contains(pointerRoot) != true) {
+                                if (prevTarget != null && blockBounds[prevTarget]?.contains(currentRootPos) != true) {
                                     lastSwappedWith = null
                                 }
                                 val nowMs = SystemClock.uptimeMillis()
@@ -503,7 +504,7 @@ fun DashboardContent(
                                     val targetBlock = activeList.firstOrNull { candidate ->
                                         candidate != draggedBlock &&
                                             candidate != lastSwappedWith &&
-                                            blockBounds[candidate]?.contains(pointerRoot) == true
+                                            blockBounds[candidate]?.contains(currentRootPos) == true
                                     }
                                     val toIdx = if (targetBlock != null) activeList.indexOf(targetBlock) else -1
                                     if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
@@ -515,13 +516,12 @@ fun DashboardContent(
                                 }
                             }
                         },
-                        onDragEnd = {
+                        onDragEnd = { committed ->
                             val finishedBlock = draggedBlock
-                            val shouldDelete = isOverTrash && finishedBlock != null
+                            val shouldDelete = committed && isOverTrash && finishedBlock != null
                             draggedBlock = null
-                            dragDelta = Offset.Zero
+                            dragCurrentRootPos = Offset.Zero
                             isOverTrash = false
-                            lastSwappedWith = null
                             lastSwappedWith = null
                             if (shouldDelete && finishedBlock != null) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -568,9 +568,12 @@ fun DashboardContent(
         val activeDragged = draggedBlock
         if (isEditMode && activeDragged != null && dragInitialBounds != Rect.Zero) {
             val ghostWidthDp = with(density) { dragInitialBounds.width.toDp() }
+            val rawDelta = dragCurrentRootPos - dragStartRootPos
+            val maxX = (rootSizePx.width - dragInitialBounds.width.roundToInt()).coerceAtLeast(0)
+            val maxY = (rootSizePx.height - 96).coerceAtLeast(0)
             val topLeftLocal = IntOffset(
-                x = (dragInitialBounds.left + dragDelta.x - rootOriginInRoot.x).roundToInt(),
-                y = (dragInitialBounds.top + dragDelta.y - rootOriginInRoot.y).roundToInt()
+                x = (dragInitialBounds.left + rawDelta.x - rootOriginInRoot.x).roundToInt().coerceIn(-24, maxX + 24),
+                y = (dragInitialBounds.top + rawDelta.y - rootOriginInRoot.y).roundToInt().coerceIn(0, maxY)
             )
             val draggedShape = when (activeDragged) {
                 DashboardBlockType.PROFILE_HEADER -> ExpressiveHeroShape

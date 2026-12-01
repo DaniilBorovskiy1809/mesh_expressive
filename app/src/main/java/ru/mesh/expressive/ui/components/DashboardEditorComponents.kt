@@ -106,6 +106,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.mesh.expressive.data.model.DashboardBlockType
@@ -360,8 +361,8 @@ fun EditableDashboardBlockWrapper(
     outlineShape: Shape = ExpressiveCardShape,
     onBoundsChanged: (Rect) -> Unit,
     onDragStart: (startRootPos: Offset, cardBoundsInRoot: Rect) -> Unit,
-    onDragDelta: (delta: Offset) -> Unit,
-    onDragEnd: () -> Unit,
+    onDragMove: (currentRootPos: Offset) -> Unit,
+    onDragEnd: (committed: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
@@ -458,21 +459,24 @@ fun EditableDashboardBlockWrapper(
                             }
 
                             if (dragStarted) {
+                                var dragCommitted = false
                                 try {
                                     while (true) {
                                         val event = awaitPointerEvent()
                                         val change = event.changes.firstOrNull { it.id == down.id }
-                                        if (change == null || !change.pressed) {
+                                            ?: break
+                                        if (!change.pressed) {
+                                            dragCommitted = true
                                             break
                                         }
-                                        val delta = change.positionChange()
-                                        if (delta != Offset.Zero) {
+                                        val coords = rootCoords
+                                        if (coords != null && coords.isAttached) {
                                             change.consume()
-                                            onDragDelta(delta)
+                                            onDragMove(coords.localToRoot(change.position))
                                         }
                                     }
                                 } finally {
-                                    onDragEnd()
+                                    onDragEnd(dragCommitted)
                                 }
                             }
                         }
@@ -646,14 +650,14 @@ fun DashboardEditorDock(
                 }
                 .onGloballyPositioned { coords ->
                     val rect = coords.boundsInRoot()
-                    val extraHitTop = density.run { 28.dp.toPx() }
-                    val extraHitHoriz = density.run { 20.dp.toPx() }
+                    val extraHitTop = density.run { 8.dp.toPx() }
+                    val extraHitHoriz = density.run { 12.dp.toPx() }
                     onTrashBoundsChanged(
                         Rect(
                             left = rect.left - extraHitHoriz,
                             top = rect.top - extraHitTop,
                             right = rect.right + extraHitHoriz,
-                            bottom = rect.bottom + extraHitTop
+                            bottom = rect.bottom
                         )
                     )
                 },
