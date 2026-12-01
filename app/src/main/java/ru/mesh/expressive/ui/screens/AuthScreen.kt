@@ -59,7 +59,7 @@ import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 
 enum class AuthScreenState {
-    WELCOME_LANDING, WEBVIEW_LOGIN, OAUTH_WAITING, MANUAL_TOKEN
+    WELCOME_LANDING, WEBVIEW_LOGIN, OAUTH_WAITING, MANUAL_TOKEN, QR_LOGIN
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,6 +91,7 @@ fun AuthScreen(
                                 AuthScreenState.WEBVIEW_LOGIN,
                                 AuthScreenState.OAUTH_WAITING -> if (selectedRegion.usesMosRuOAuth) "Вход через mos.ru" else "Вход: ${selectedRegion.shortName}"
                                 AuthScreenState.MANUAL_TOKEN -> "Импорт токена"
+                                AuthScreenState.QR_LOGIN -> "Вход по QR-ссылке"
                                 else -> "Вход в МЭШ"
                             },
                             fontWeight = FontWeight.Bold
@@ -160,6 +161,7 @@ fun AuthScreen(
                                 screenState = AuthScreenState.OAUTH_WAITING
                                 viewModel.startOAuthLogin(context, useEsia = false)
                             },
+                            onQrLoginClick = { screenState = AuthScreenState.QR_LOGIN },
                             onContinueDemoClick = onAuthSuccess
                         )
                     }
@@ -259,6 +261,25 @@ fun AuthScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    AuthScreenState.QR_LOGIN -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            QrLoginPanel(
+                                savedCookies = viewModel.sessionManager.authCookies,
+                                onToken = { token, jar ->
+                                    viewModel.completeQrLogin(token, jar)
+                                    onAuthSuccess()
+                                },
+                                onError = { }
+                            )
                         }
                     }
                 }
@@ -508,6 +529,7 @@ private fun WelcomeLandingView(
     onSelectRegionClick: () -> Unit,
     onLoginPrimaryClick: () -> Unit,
     onLoginKauthClick: () -> Unit,
+    onQrLoginClick: () -> Unit,
     onContinueDemoClick: () -> Unit
 ) {
     Column(
@@ -672,6 +694,28 @@ private fun WelcomeLandingView(
                         fontWeight = FontWeight.Medium
                     )
                 }
+            }
+
+            TextButton(
+                onClick = onQrLoginClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp),
+                shape = PillShape,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.QrCode2,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Войти по QR-ссылке",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                )
             }
 
             TextButton(
@@ -1252,6 +1296,7 @@ private fun AuthWelcomeMoscowPreview() {
                 onSelectRegionClick = {},
                 onLoginPrimaryClick = {},
                 onLoginKauthClick = {},
+                onQrLoginClick = {},
                 onContinueDemoClick = {}
             )
         }
@@ -1268,6 +1313,7 @@ private fun AuthWelcomeRegionPreview() {
                 onSelectRegionClick = {},
                 onLoginPrimaryClick = {},
                 onLoginKauthClick = {},
+                onQrLoginClick = {},
                 onContinueDemoClick = {}
             )
         }

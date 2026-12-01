@@ -85,6 +85,20 @@ object TokenUtils {
         return true
     }
 
+    /**
+     * Строгая проверка токена, который импортирован из cookie-файла.
+     * `aupd_token` — JWT, поэтому непрозрачную строку нельзя считать живой:
+     * именно так протухший токен раньше проходил в приложение, хотя куки
+     * (Ltpatoken2/session-cookie) ещё живы.
+     */
+    fun isFreshJwt(token: String?): Boolean {
+        val clean = token?.removePrefix("Bearer ")?.trim().orEmpty()
+        if (clean.length <= 20 || clean.split('.').size != 3) return false
+        val obj = decodeJwtPayloadJson(clean) ?: return false
+        if (!obj.has("exp")) return false
+        return !isJwtExpired(clean)
+    }
+
     fun extractValidTokenFromCookies(cookies: String): String? {
         val map = cookies.split(";").mapNotNull {
             val parts = it.split("=")

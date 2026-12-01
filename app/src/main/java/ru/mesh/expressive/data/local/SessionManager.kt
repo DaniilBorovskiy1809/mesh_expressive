@@ -126,9 +126,59 @@ class SessionManager(context: Context) {
         get() = prefs.getString("auth_token", null)
         set(value) = prefs.edit().putString("auth_token", value).apply()
 
+    /**
+     * Cookie jar from QR/cookie login. Kept so an expired `aupd_token` can be
+     * exchanged for a fresh one without asking the user to scan another QR.
+     */
+    var authCookies: String?
+        get() = prefs.getString("auth_cookies", null)
+        set(value) {
+            prefs.edit().apply {
+                if (value.isNullOrBlank()) remove("auth_cookies") else putString("auth_cookies", value)
+            }.apply()
+        }
+
     var jwtToken: String?
         get() = authToken
         set(value) { authToken = value }
+
+    /**
+     * Текущая сессия получена через QR/cookie-вход (полный SSO-jar), а не
+     * через веб-вход (только Bearer). От этого зависит QR-карта «Москвёнка»:
+     * id.mos.ru не принимает один `aupd_token`.
+     */
+    var cookieSessionLogin: Boolean
+        get() = prefs.getBoolean("cookie_session_login", false)
+        set(value) = prefs.edit().putBoolean("cookie_session_login", value).apply()
+
+    private var migratedCookieSessionLoginV1: Boolean
+        get() = prefs.getBoolean("migrated_cookie_session_login_v1", false)
+        set(value) = prefs.edit().putBoolean("migrated_cookie_session_login_v1", value).apply()
+
+    /**
+     * Один раз восстанавливает [cookieSessionLogin] у пользователей, которые
+     * обновились со старой версии: QR/cookie-jar содержит SSO-cookie
+     * `login.mos.ru`, веб-вход — нет. Дальше флаг ставят сами входы.
+     */
+    fun resolveCookieSessionLogin(): Boolean {
+        if (migratedCookieSessionLoginV1) return cookieSessionLogin
+        val jar = CookieRefresh.parseJar(authCookies)
+        cookieSessionLogin = CookieJarStore.hasQrCookieSession(jar)
+        migratedCookieSessionLoginV1 = true
+        return cookieSessionLogin
+    }
+
+    /**
+     * id.mos.ru session id, полученный обменом cookie МЭШ.
+     * Хранится отдельно от auth token: это сессия другого домена.
+     */
+    var mosIdSession: String?
+        get() = prefs.getString("mos_id_session", null)
+        set(value) {
+            prefs.edit().apply {
+                if (value.isNullOrBlank()) remove("mos_id_session") else putString("mos_id_session", value)
+            }.apply()
+        }
 
     var oauthClientId: String?
         get() = prefs.getString("oauth_client_id", null)
@@ -270,6 +320,7 @@ class SessionManager(context: Context) {
             remove("class_uid")
             remove("class_unit_id")
             remove("college_role_id")
+            remove("mos_id_session")
         }.apply()
         RegionRegistry.setCollegeRoleId("32")
     }
@@ -460,8 +511,8 @@ class SessionManager(context: Context) {
     var drawerVisibleTabs: String
         get() = prefs.getString(
             "drawer_visible_tabs",
-            "MEALS,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,WORKBOOK,PORTFOLIO,GIFTS,RATING,SETTINGS"
-        ) ?: "MEALS,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,WORKBOOK,PORTFOLIO,GIFTS,RATING,SETTINGS"
+            "MEALS,MOSKVENOK,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,WORKBOOK,PORTFOLIO,GIFTS,RATING,SETTINGS"
+        ) ?: "MEALS,MOSKVENOK,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,WORKBOOK,PORTFOLIO,GIFTS,RATING,SETTINGS"
         set(value) = prefs.edit().putString("drawer_visible_tabs", value).apply()
 
     var migratedSoftSkillsDrawerV1: Boolean
@@ -475,6 +526,10 @@ class SessionManager(context: Context) {
     var migratedCirclesDrawerV1: Boolean
         get() = prefs.getBoolean("migrated_circles_drawer_v1", false)
         set(value) = prefs.edit().putBoolean("migrated_circles_drawer_v1", value).apply()
+
+    var migratedMoskvenokDrawerV1: Boolean
+        get() = prefs.getBoolean("migrated_moskvenok_drawer_v1", false)
+        set(value) = prefs.edit().putBoolean("migrated_moskvenok_drawer_v1", value).apply()
 
     var migratedWorkbookDrawerV1: Boolean
         get() = prefs.getBoolean("migrated_workbook_drawer_v1", false)
@@ -764,6 +819,8 @@ class SessionManager(context: Context) {
     fun logout() {
         prefs.edit()
             .remove("auth_token")
+            .remove("auth_cookies")
+            .remove("cookie_session_login")
             .remove("profile_id")
             .remove("person_id")
             .remove("student_id")
@@ -773,6 +830,7 @@ class SessionManager(context: Context) {
             .remove("mos_access_token")
             .remove("mos_refresh_token")
             .remove("mesh_refresh_token")
+            .remove("mos_id_session")
             .remove("oauth_client_is_college")
             .remove("oauth_code_verifier")
             .remove("oauth_state")
