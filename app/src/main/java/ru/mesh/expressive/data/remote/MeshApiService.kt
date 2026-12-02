@@ -513,7 +513,9 @@ interface MeshFamilyMobileApi {
         @Header("client-type") clientType: String = "diary-mobile",
         @Query("student_id") studentId: Long,
         @Query("person_id") personId: String,
-        @Query("date") date: String
+        @Query("date") date: String,
+        @Query("subject_id") subjectId: Long? = null,
+        @Query("group_id") groupId: Long? = null
     ): Response<List<LessonScheduleItemResponseDTO>>
 
     @GET("lesson_schedule_items/{lesson_id}")
@@ -649,7 +651,9 @@ interface MeshFamilyMobileApi {
         @Header("Profile-Id") profileId: Long,
         @Header("x-mes-subsystem") subsystem: String = "familymp",
         @Header("client-type") clientType: String = "diary-mobile",
-        @Query("student_id") studentId: Long
+        @Query("student_id") studentId: Long,
+        @Query("person_id") personId: String? = null,
+        @Query("academic_year_id") academicYearId: Int? = null
     ): Response<com.google.gson.JsonElement>
 
     @GET("notifications/search")
@@ -702,18 +706,17 @@ interface MeshFamilyMobileApi {
         @Header("x-mes-subsystem") subsystem: String = "familymp",
         @Header("client-type") clientType: String = "diary-mobile",
         @Query("student_id") studentId: Long,
-        @Query("school_id") schoolId: Long
+        @Query("school_id") schoolId: Long,
+        @Query("class_unit_id") classUnitId: Long? = null
     ): Response<com.google.gson.JsonElement>
 
-    @GET("attendance/v2")
-    suspend fun getAttendanceV2(
+    @POST("attendance/v2")
+    suspend fun postAttendanceV2(
         @Header("Authorization") token: String,
         @Header("Profile-Id") profileId: Long,
         @Header("x-mes-subsystem") subsystem: String = "familymp",
         @Header("client-type") clientType: String = "diary-mobile",
-        @Query("student_id") studentId: Long,
-        @Query("from") from: String,
-        @Query("to") to: String
+        @Body body: Map<String, @JvmSuppressWildcards Any>
     ): Response<com.google.gson.JsonElement>
 
     @GET("gia_applications")
@@ -730,7 +733,8 @@ interface MeshFamilyMobileApi {
         @Header("Authorization") token: String,
         @Header("Profile-Id") profileId: Long,
         @Header("x-mes-subsystem") subsystem: String = "familymp",
-        @Header("client-type") clientType: String = "diary-mobile"
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("person_ids") personIds: String
     ): Response<com.google.gson.JsonElement>
 }
 
@@ -755,6 +759,7 @@ interface MeshEventCalendarApi {
         @Header("Profile-Id") profileId: Long,
         @Header("x-mes-subsystem") subsystem: String = "familymp",
         @Header("client-type") clientType: String = "diary-mobile",
+        @Header("x-mes-role") role: String = "student",
         @Path("id") eventId: Long,
         @Query("source") source: String? = null
     ): Response<EventCalendarItemDTO>
@@ -764,6 +769,7 @@ interface MeshEventCalendarApi {
         @Header("Authorization") token: String,
         @Header("Profile-Id") profileId: Long,
         @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("x-mes-role") role: String = "student",
         @Query("begin_date") beginDate: String,
         @Query("end_date") endDate: String,
         @Query("source_types") sourceTypes: String? = null,
@@ -800,8 +806,7 @@ interface MeshRatingApi {
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",
         @Header("client-type") clientType: String = "diary-mobile",
         @Query("personId") personId: String,
-        @Query("beginDate") beginDate: String,
-        @Query("endDate") endDate: String
+        @Query("date") date: String
     ): Response<com.google.gson.JsonElement>
 
     @GET("rank/subjectsDynamics")
@@ -810,8 +815,8 @@ interface MeshRatingApi {
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",
         @Header("client-type") clientType: String = "diary-mobile",
         @Query("personId") personId: String,
-        @Query("beginDate") beginDate: String,
-        @Query("endDate") endDate: String
+        @Query("subjectId") subjectId: Long,
+        @Query("date") date: String
     ): Response<com.google.gson.JsonElement>
 }
 
@@ -1099,7 +1104,10 @@ interface MeshMaterialsApi {
     suspend fun getMaterialSelections(
         @Header("Authorization") token: String,
         @Header("x-mes-subsystem") subsystem: String = "familymp",
-        @Query("student_profile_id") studentProfileId: Long
+        @Header("x-mes-globalroleid") globalRoleId: String = "1",
+        @Query("student_profile_id") studentProfileId: Long? = null,
+        @Query("class_level_ids") classLevelIds: String? = null,
+        @Query("subject_ids") subjectIds: String? = null
     ): Response<com.google.gson.JsonElement>
 }
 

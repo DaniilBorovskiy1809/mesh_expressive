@@ -501,7 +501,7 @@ interface MeshMessagesAndKnowledgeApi {
     @GET("api/sfp/service/v1/summaries")
     suspend fun getSfpSummaries(
         @Header("Authorization") token: String,
-        @Query("studentId") studentId: Long,
+        @Query("studentId") studentId: String,
         @Query("from") from: String,
         @Query("to") to: String
     ): Response<JsonElement>
