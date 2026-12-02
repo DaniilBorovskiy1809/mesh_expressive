@@ -77,9 +77,17 @@ fun AuthScreen(
     val oAuthError by viewModel.oAuthError.collectAsState()
     val authWebViewUrl by viewModel.authWebViewUrl.collectAsState()
     val selectedRegion by viewModel.selectedRegion.collectAsState()
+    val pendingAuthQrLogin by viewModel.pendingAuthQrLogin.collectAsState()
     var lastUseEsia by rememberSaveable { mutableStateOf(true) }
     var showRegionPicker by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(pendingAuthQrLogin) {
+        if (pendingAuthQrLogin) {
+            screenState = AuthScreenState.QR_LOGIN
+            viewModel.consumePendingAuthQrLogin()
+        }
+    }
 
     Scaffold(
         topBar = {

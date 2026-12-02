@@ -93,7 +93,7 @@ fun MoskvenokScreen(viewModel: MeshMainViewModel) {
         when {
             !canUseCard -> item {
                 MoskvenokCookieOnlyCard(
-                    onOpenAuth = { viewModel.selectTab(MainTab.AUTH) }
+                    onOpenAuth = { viewModel.openQrAuth() }
                 )
             }
 

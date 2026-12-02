@@ -138,6 +138,18 @@ class MeshMainViewModel(
     private val _cookieSessionLogin = MutableStateFlow(sessionManager.resolveCookieSessionLogin())
     val cookieSessionLogin: StateFlow<Boolean> = _cookieSessionLogin.asStateFlow()
 
+    private val _pendingAuthQrLogin = MutableStateFlow(false)
+    val pendingAuthQrLogin: StateFlow<Boolean> = _pendingAuthQrLogin.asStateFlow()
+
+    fun openQrAuth() {
+        _pendingAuthQrLogin.value = true
+        selectTab(MainTab.AUTH)
+    }
+
+    fun consumePendingAuthQrLogin() {
+        _pendingAuthQrLogin.value = false
+    }
+
     private fun setCookieSessionLogin(value: Boolean) {
         if (!value) {
             // Веб-вход/выход не должны оставлять старый QR-cookie-jar: иначе
@@ -2138,6 +2150,9 @@ class MeshMainViewModel(
             } finally {
                 watchdogJob.cancel()
                 finishCritical()
+                ru.mesh.expressive.MeshApplication.appContext?.let { ctx ->
+                    ru.mesh.expressive.ui.widgets.WidgetUpdateManager.triggerAsyncUpdate(ctx)
+                }
             }
         }
     }
@@ -2161,6 +2176,8 @@ class MeshMainViewModel(
             android.webkit.CookieManager.getInstance().flush()
         } catch (_: Exception) {}
         repository.logout()
+        sessionManager.authCookies = null
+        sessionManager.mosIdSession = null
         setCookieSessionLogin(false)
         _currentTab.value = MainTab.AUTH
     }
