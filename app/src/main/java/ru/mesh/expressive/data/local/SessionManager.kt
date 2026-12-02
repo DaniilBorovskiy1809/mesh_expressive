@@ -156,14 +156,19 @@ class SessionManager(context: Context) {
         set(value) = prefs.edit().putBoolean("migrated_cookie_session_login_v1", value).apply()
 
     /**
-     * Один раз восстанавливает [cookieSessionLogin] у пользователей, которые
-     * обновились со старой версии: QR/cookie-jar содержит SSO-cookie
-     * `login.mos.ru`, веб-вход — нет. Дальше флаг ставят сами входы.
+     * Восстанавливает [cookieSessionLogin] по сохранённому cookie-jar.
+     *
+     * Веб-вход сохраняет только Bearer и не пишет `auth_cookies`, поэтому любой
+     * непустой jar — это QR/cookie-вход. Проверяем это на каждом старте, чтобы
+     * старые сессии, ошибочно помеченные при первой миграции, сами чинились.
      */
     fun resolveCookieSessionLogin(): Boolean {
-        if (migratedCookieSessionLoginV1) return cookieSessionLogin
         val jar = CookieRefresh.parseJar(authCookies)
-        cookieSessionLogin = CookieJarStore.hasQrCookieSession(jar)
+        if (jar.isNotEmpty()) {
+            cookieSessionLogin = true
+        } else if (!migratedCookieSessionLoginV1) {
+            cookieSessionLogin = CookieJarStore.hasQrCookieSession(jar)
+        }
         migratedCookieSessionLoginV1 = true
         return cookieSessionLogin
     }

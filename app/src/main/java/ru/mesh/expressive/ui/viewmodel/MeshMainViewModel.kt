@@ -139,6 +139,12 @@ class MeshMainViewModel(
     val cookieSessionLogin: StateFlow<Boolean> = _cookieSessionLogin.asStateFlow()
 
     private fun setCookieSessionLogin(value: Boolean) {
+        if (!value) {
+            // Веб-вход/выход не должны оставлять старый QR-cookie-jar: иначе
+            // при следующем запуске resolveCookieSessionLogin снова решит,
+            // что это QR-сессия, и покажет «Москвёнок» веб-пользователю.
+            sessionManager.authCookies = null
+        }
         sessionManager.cookieSessionLogin = value
         _cookieSessionLogin.value = value
         if (!value) _moskvenokState.value = MoskvenokUiState()

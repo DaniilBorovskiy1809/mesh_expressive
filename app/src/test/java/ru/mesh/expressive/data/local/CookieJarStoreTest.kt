@@ -79,20 +79,17 @@ class CookieJarStoreTest {
     }
 
     @Test
-    fun `hasQrCookieSession detects login mos ru cookies`() {
+    fun `hasQrCookieSession detects any saved qr cookie jar`() {
         assertTrue(CookieJarStore.hasQrCookieSession(mapOf("session-cookie" to "x")))
         assertTrue(CookieJarStore.hasQrCookieSession(mapOf("Ltpatoken2" to "x")))
         assertTrue(CookieJarStore.hasQrCookieSession(mapOf("aupd_token" to "t", "ltpatoken2" to "x")))
+        // Основной баг: у живых QR-сессий может не быть Ltpatoken2/session-cookie.
+        assertTrue(CookieJarStore.hasQrCookieSession(mapOf("aupd_token" to "t")))
+        assertTrue(CookieJarStore.hasQrCookieSession(mapOf("u" to "x", "sp_session" to "s")))
     }
 
     @Test
-    fun `hasQrCookieSession ignores bearer only and cdz session`() {
+    fun `hasQrCookieSession ignores empty jar`() {
         assertFalse(CookieJarStore.hasQrCookieSession(emptyMap()))
-        assertFalse(CookieJarStore.hasQrCookieSession(mapOf("aupd_token" to "t")))
-        assertFalse(
-            CookieJarStore.hasQrCookieSession(
-                mapOf("aupd_token" to "t", "Session-Id-External" to "s", "aupd_current_role" to "2:1")
-            )
-        )
     }
 }
