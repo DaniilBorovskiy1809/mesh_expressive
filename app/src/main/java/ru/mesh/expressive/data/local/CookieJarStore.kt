@@ -59,14 +59,13 @@ object CookieJarStore {
     /**
      * Похож ли jar на полноценный QR/cookie-вход.
      *
-     * QR/cookie-вход приносит SSO-cookie `login.mos.ru` (`Ltpatoken2`/
-     * `session-cookie`), а веб-вход оставляет только Bearer. По ним один раз
-     * различаем старые сессии при обновлении приложения.
+     * Веб-вход (OAuth/Госуслуги) сохраняет только Bearer и никогда не пишет
+     * `auth_cookies`. Поэтому любой непустой сохранённый jar — это QR/cookie-
+     * вход. Раньше проверялись только `Ltpatoken2`/`session-cookie`, из-за чего
+     * живые QR-сессии без этих имён (другие регионы/старые версии) ошибочно
+     * помечались как веб-вход и «Москвёнок» показывал «QR-карта недоступна».
      */
-    internal fun hasQrCookieSession(jar: Map<String, String>): Boolean = jar.keys.any { key ->
-        key.equals("Ltpatoken2", ignoreCase = true) ||
-            key.equals("session-cookie", ignoreCase = true)
-    }
+    internal fun hasQrCookieSession(jar: Map<String, String>): Boolean = jar.isNotEmpty()
 
     /**
      * Cookie, которые видимый WebView ставит по Bearer-токену веб-входа.
