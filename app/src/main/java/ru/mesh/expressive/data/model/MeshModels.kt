@@ -1728,7 +1728,8 @@ data class CircleServiceClass(
     @SerializedName("serviceClassCode") val serviceClassCode: String? = null,
     @SerializedName("serviceClassName") val serviceClassName: String? = null,
     @SerializedName("teacher") val teacher: String? = null,
-    @SerializedName("learnSchedule") val learnSchedule: List<CircleLearnSchedule> = emptyList()
+    // Gson может положить null, поэтому nullable + orEmpty() на месте использования.
+    @SerializedName("learnSchedule") val learnSchedule: List<CircleLearnSchedule>? = null
 )
 
 data class CircleSlot(
@@ -1765,10 +1766,12 @@ data class CircleItem(
     @SerializedName("availablePlaces") val availablePlaces: Int = 0,
     @SerializedName("ageMale") val ageMale: CircleAgeRange? = null,
     @SerializedName("ageFemale") val ageFemale: CircleAgeRange? = null,
-    @SerializedName("organizationResourceType") val contacts: List<CircleResourceContact> = emptyList(),
+    // Gson не вызывает конструктор и может оставить null в этих списках,
+    // поэтому делаем их nullable и используем orEmpty() на месте.
+    @SerializedName("organizationResourceType") val contacts: List<CircleResourceContact>? = null,
     @SerializedName("organization") val organization: CircleOrganization? = null,
     @SerializedName("placeService") val placeService: CirclePlaceService? = null,
-    @SerializedName("slots") val slots: List<CircleSlot> = emptyList(),
+    @SerializedName("slots") val slots: List<CircleSlot>? = null,
     @SerializedName("payment") val payment: CirclePayment? = null,
     @SerializedName("duration") val duration: CircleDuration? = null
 )

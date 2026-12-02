@@ -608,7 +608,7 @@ private fun CircleCatalogSegmentCard(
         ?: circle.classificatorName?.takeIf { it.isNotBlank() }
         ?: "Программа #${circle.serviceId}"
     val isFree = circle.typeFinancing != 2 && (circle.payment?.sumPerPeriod ?: 0.0) <= 0.0
-    val firstSchedule = circle.slots.firstOrNull()
+    val firstSchedule = circle.slots.orEmpty().firstOrNull()
         ?.serviceClass
         ?.learnSchedule
         ?.firstOrNull()
@@ -908,7 +908,7 @@ private fun CircleDetailBottomSheet(
 
             val orgName = circle.organization?.name
             val addr = circle.placeService?.address?.fullAddress
-            val contact = circle.contacts.firstOrNull()
+            val contact = circle.contacts.orEmpty().firstOrNull()
             if (!orgName.isNullOrBlank() || !addr.isNullOrBlank() || contact != null) {
                 Surface(
                     shape = ExpressiveCardShape,
@@ -963,7 +963,7 @@ private fun CircleDetailBottomSheet(
                 }
             }
 
-            if (circle.slots.isNotEmpty()) {
+            if (circle.slots.orEmpty().isNotEmpty()) {
                 Surface(
                     shape = ExpressiveCardShape,
                     color = MaterialTheme.colorScheme.surfaceContainer
@@ -973,12 +973,12 @@ private fun CircleDetailBottomSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Группы и расписание (${circle.slots.size})",
+                            text = "Группы и расписание (${circle.slots.orEmpty().size})",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
-                        circle.slots.take(6).forEachIndexed { idx, slot ->
+                        circle.slots.orEmpty().take(6).forEachIndexed { idx, slot ->
                             if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                             val sc = slot.serviceClass
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -995,7 +995,7 @@ private fun CircleDetailBottomSheet(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                sc?.learnSchedule?.mapNotNull { it.scheduleString?.takeIf(String::isNotBlank) }
+                                sc?.learnSchedule.orEmpty().mapNotNull { it.scheduleString?.takeIf(String::isNotBlank) }
                                     ?.takeIf { it.isNotEmpty() }
                                     ?.let { scheds ->
                                         Row(
