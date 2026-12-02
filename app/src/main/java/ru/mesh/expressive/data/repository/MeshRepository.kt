@@ -1637,6 +1637,23 @@ class MeshRepository(val sessionManager: SessionManager) {
     }
 
     fun loadCachedData() {
+        try {
+            loadCachedDataFromPrefs()
+        } catch (e: Exception) {
+            // После обновления старый кэш может не содержать новых полей:
+            // Gson оставляет не-null списки null, и разбор кэша падает прямо
+            // в init на главном потоке. Не роняем запуск — чистим кэш,
+            // данные подтянутся из сети.
+            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                "CACHE",
+                "incompatible cached data (${e.javaClass.simpleName}), cleared"
+            )
+            runCatching { sessionManager.clearCache() }
+            clearToEmpty()
+        }
+    }
+
+    private fun loadCachedDataFromPrefs() {
         val todayDate = java.time.LocalDate.now()
         val todayStr = todayDate.toString()
         val tomorrowStr = todayDate.plusDays(1).toString()
