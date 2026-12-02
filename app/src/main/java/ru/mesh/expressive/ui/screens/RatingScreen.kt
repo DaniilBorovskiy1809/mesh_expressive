@@ -468,7 +468,12 @@ internal fun RatingScreenContent(
                                     shape = PillShape
                                 )
                             }
-                            items(subjectSummaries, key = { it.subjectId }) { subj ->
+                            // subjectId может быть 0 у нескольких предметов (старый кэш),
+                            // поэтому ключ составной — иначе LazyRow падает с duplicate key.
+                            items(
+                                subjectSummaries,
+                                key = { "${it.subjectId}_${it.subject}" }
+                            ) { subj ->
                                 FilterChip(
                                     selected = selectedRatingSubjectId == subj.subjectId,
                                     onClick = { onSelectSubject(subj.subjectId) },
