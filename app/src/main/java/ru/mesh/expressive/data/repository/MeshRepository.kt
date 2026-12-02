@@ -549,6 +549,23 @@ class MeshRepository(val sessionManager: SessionManager) {
     private val _weekSchedule = MutableStateFlow<Map<String, List<LessonScheduleItem>>>(emptyMap())
     val weekSchedule: StateFlow<Map<String, List<LessonScheduleItem>>> = _weekSchedule.asStateFlow()
 
+    /**
+     * Кэш ФИО учителя / замены / отмены из web-расписания.
+     *
+     * Учителя уже сохраняются в кэше расписания приложения
+     * (`sessionManager.cachedWeekSchedule`), поэтому web дёргаем только для
+     * дней, где ФИО ещё нет, и переиспользуем ответы между обновлениями.
+     */
+    private data class WebScheduleDay(
+        val fetchedAtMs: Long,
+        val lessons: Map<String, WebScheduleLesson>
+    )
+
+    private val webScheduleCache =
+        java.util.concurrent.ConcurrentHashMap<String, WebScheduleDay>()
+
+    private val webScheduleTtlMs = 30 * 60 * 1000L
+
     private val _scheduleToday = MutableStateFlow<List<LessonScheduleItem>>(emptyList())
     val scheduleToday: StateFlow<List<LessonScheduleItem>> = _scheduleToday.asStateFlow()
 
@@ -1480,6 +1497,10 @@ class MeshRepository(val sessionManager: SessionManager) {
      *
      * EventCalendar не отдаёт `teacher`, а web-расписание отдаёт —
      * склеиваем по `schedule_item_id` (он же `LessonScheduleItem.id`).
+     *
+     * Учителя уже лежат в кэше расписания приложения, поэтому web вызываем
+     * только для дней, где ФИО ещё нет, а ответы кэшируем и не повторяем
+     * запрос на каждом обновлении.
      */
     private suspend fun enrichSchoolScheduleFromWeb(
         eventMap: Map<String, List<LessonScheduleItem>>,
@@ -1489,44 +1510,101 @@ class MeshRepository(val sessionManager: SessionManager) {
         bearerToken: String
     ): Map<String, List<LessonScheduleItem>> = coroutineScope {
         val dates = eventMap.keys.filter { it.isNotBlank() }
-        if (dates.isEmpty() || studentId <= 0L) return@coroutineScope eventMap
+        if (dates.isEmpty()) return@coroutineScope eventMap
 
-        val webLessons = mutableMapOf<String, WebScheduleLesson>()
-        val responses = dates.map { date ->
-            async {
-                runCatching {
-                    MeshNetworkClient.familyWebApi.getSchedule(
-                        token = rawToken,
-                        profileId = profileId,
-                        studentId = studentId,
-                        date = date,
-                        bearerToken = bearerToken
-                    )
-                }.getOrNull()
-            }
-        }.awaitAll()
+        val existingById = _weekSchedule.value.values
+            .flatten()
+            .associateBy { it.id }
+        val todayStr = java.time.LocalDate.now().toString()
 
-        responses.forEach { resp ->
-            if (resp != null && resp.isSuccessful) {
-                resp.body()?.activities.orEmpty().forEach { activity ->
-                    val lesson = activity.lesson ?: return@forEach
-                    val id = lesson.scheduleItemId?.toString() ?: return@forEach
-                    webLessons[id] = lesson
+        fun freshWebLessons(date: String): Map<String, WebScheduleLesson>? {
+            val day = webScheduleCache[date] ?: return null
+            val fresh = (date < todayStr && day.lessons.isNotEmpty()) ||
+                System.currentTimeMillis() - day.fetchedAtMs < webScheduleTtlMs
+            return if (fresh) day.lessons else null
+        }
+
+        // Запрашиваем только те дни, для которых ФИО ещё неизвестно.
+        val toFetch = if (studentId <= 0L) {
+            emptyList()
+        } else {
+            dates.filter { date ->
+                if (freshWebLessons(date) != null) return@filter false
+                eventMap[date].orEmpty().any { item ->
+                    val haveTeacher =
+                        isRealTeacherName(existingById[item.id]?.teacherName) ||
+                            isRealTeacherName(formatTeacherFio(webScheduleCache[date]?.lessons?.get(item.id)?.teacher))
+                    // Замену перепроверяем, чтобы подхватить нового учителя.
+                    !haveTeacher || item.isReplaced
                 }
             }
         }
-        if (webLessons.isEmpty()) return@coroutineScope eventMap
 
-        eventMap.mapValues { (_, lessons) ->
-            lessons.map { item ->
-                val web = webLessons[item.id] ?: return@map item
-                val teacher = formatTeacherFio(web.teacher)
-                item.copy(
-                    teacherName = teacher.takeIf { it.isNotBlank() } ?: item.teacherName,
-                    isReplaced = item.isReplaced || web.replaced == true,
-                    isCanceled = item.isCanceled || web.isCancelled == true
-                )
+        val fetched: Map<String, Map<String, WebScheduleLesson>> = if (toFetch.isEmpty()) {
+            emptyMap()
+        } else {
+            toFetch.map { date ->
+                async {
+                    val previous = webScheduleCache[date]?.lessons.orEmpty()
+                    val lessons = runCatching {
+                        val resp = MeshNetworkClient.familyWebApi.getSchedule(
+                            token = rawToken,
+                            profileId = profileId,
+                            studentId = studentId,
+                            date = date,
+                            bearerToken = bearerToken
+                        )
+                        val result = mutableMapOf<String, WebScheduleLesson>()
+                        if (resp.isSuccessful) {
+                            resp.body()?.activities.orEmpty().forEach { activity ->
+                                val lesson = activity.lesson ?: return@forEach
+                                val id = lesson.scheduleItemId?.toString() ?: return@forEach
+                                result[id] = lesson
+                            }
+                        }
+                        result
+                    }.getOrDefault(emptyMap())
+                    // Даже при пустом ответе/ошибке запоминаем время попытки,
+                    // чтобы не долбить API на каждом обновлении.
+                    val merged = if (lessons.isNotEmpty()) lessons else previous
+                    webScheduleCache[date] = WebScheduleDay(System.currentTimeMillis(), merged)
+                    date to merged
+                }
+            }.awaitAll().toMap()
+        }
+
+        mergeScheduleMeta(eventMap, existingById) { date ->
+            fetched[date] ?: webScheduleCache[date]?.lessons.orEmpty()
+        }
+    }
+
+    private fun isRealTeacherName(name: String?): Boolean =
+        !name.isNullOrBlank() && name != "Учитель"
+
+    /**
+     * Переносит уже известные ФИО/замены/отмены на свежее EventCalendar-расписание
+     * без сетевых запросов.
+     */
+    private fun mergeScheduleMeta(
+        eventMap: Map<String, List<LessonScheduleItem>>,
+        existingById: Map<String, LessonScheduleItem>,
+        webLessonsByDate: (String) -> Map<String, WebScheduleLesson>
+    ): Map<String, List<LessonScheduleItem>> = eventMap.mapValues { (date, lessons) ->
+        val webLessons = webLessonsByDate(date)
+        lessons.map { item ->
+            val webLesson = webLessons[item.id]
+            val webTeacher = formatTeacherFio(webLesson?.teacher)
+            val knownTeacher = when {
+                webTeacher.isNotBlank() -> webTeacher
+                isRealTeacherName(existingById[item.id]?.teacherName) ->
+                    existingById[item.id]?.teacherName.orEmpty()
+                else -> item.teacherName
             }
+            item.copy(
+                teacherName = knownTeacher,
+                isReplaced = item.isReplaced || webLesson?.replaced == true,
+                isCanceled = item.isCanceled || webLesson?.isCancelled == true
+            )
         }
     }
 
@@ -1760,6 +1838,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                     val avg = if (totalWeight > 0.0) validMarks.sumOf { it.effectiveValue * it.weight } / totalWeight else (subj.average?.replace(",", ".")?.toDoubleOrNull() ?: 0.0)
                     SubjectSummary(
                         subject = sName,
+                        subjectId = sId,
                         averageMark = avg,
                         marks = finalMarks,
                         periods = prev?.periods.orEmpty(),
@@ -3074,6 +3153,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                         val avg = if (totalWeight > 0.0) weightedSum / totalWeight else 0.0
                         SubjectSummary(
                             subject = subjName,
+                            subjectId = markItems.firstOrNull()?.subjectId ?: 0L,
                             averageMark = avg,
                             marks = marksList,
                             targetMark = 4.60
@@ -3181,11 +3261,31 @@ class MeshRepository(val sessionManager: SessionManager) {
                         _starLeaders.value = leadersList
                         sessionManager.cachedStarLeaders = leadersList
 
+                        // Геймификация не отдаёт GUID, но он уже есть в рейтинге
+                        // (academicClassRanks) и в предыдущем списке — не теряем его.
+                        val prevByPid = _classmates.value
+                            .filter { it.profileId != 0L }
+                            .associateBy { it.profileId }
+                        val prevByGamif = _classmates.value
+                            .filter { it.gamificationId.isNotBlank() }
+                            .associateBy { it.gamificationId }
+                        val rankByPid = _academicClassRanks.value
+                            .filter { it.profileId != 0L }
+                            .associateBy { it.profileId }
+                        val rankByGamif = _academicClassRanks.value
+                            .filter { it.gamificationId.isNotBlank() }
+                            .associateBy { it.gamificationId }
                         val classmatesList = items.map { item ->
                             val isMe = isCurrentUserRatingItem(item, myGamifId, myProfileId, myFirstName, myLastName)
+                            val guid = prevByPid[item.profileId]?.contingentGuid
+                                ?: prevByGamif[item.gamificationId]?.contingentGuid
+                                ?: rankByPid[item.profileId]?.personId
+                                ?: rankByGamif[item.gamificationId]?.personId
+                                ?: ""
                             ClassmateItem(
                                 profileId = item.profileId,
                                 gamificationId = item.gamificationId,
+                                contingentGuid = guid,
                                 firstName = item.firstName,
                                 lastName = item.lastName,
                                 rank = item.rating,
@@ -3464,14 +3564,33 @@ class MeshRepository(val sessionManager: SessionManager) {
                             _classmates.value = fallbackFromRanks
                             sessionManager.cachedClassmates = fallbackFromRanks
                         } else {
-                            val rankByPid = reconciledAcademicItems.associateBy { it.profileId }
-                            val rankByGamif = reconciledAcademicItems.associateBy { it.gamificationId }
+                            val rankByPid = reconciledAcademicItems
+                                .filter { it.profileId != 0L }
+                                .associateBy { it.profileId }
+                            val rankByGamif = reconciledAcademicItems
+                                .filter { it.gamificationId.isNotBlank() }
+                                .associateBy { it.gamificationId }
+                            // Запасной матч по ФИО: рейтинг получил ФИО для каждого GUID,
+                            // а список «Класс» пришёл из геймификации без GUID.
+                            val rankByName = reconciledAcademicItems
+                                .filter { !it.isCurrentUser && it.displayName.isNotBlank() }
+                                .associateBy { it.displayName.removeSuffix(" (Вы)").trim().lowercase() }
+                            val myRank = reconciledAcademicItems.firstOrNull { it.isCurrentUser }
                             val updated = _classmates.value.map { mate ->
-                                val foundRank = rankByPid[mate.profileId] ?: rankByGamif[mate.gamificationId]
+                                val foundRank = rankByPid[mate.profileId]
+                                    ?: rankByGamif[mate.gamificationId]
+                                    ?: (if (mate.isCurrentUser) {
+                                        myRank
+                                    } else {
+                                        rankByName["${mate.firstName} ${mate.lastName}".trim().lowercase()]
+                                    })
                                 if (foundRank != null) {
                                     mate.copy(
                                         rank = foundRank.rankPlace,
-                                        averageMark = foundRank.averageMark
+                                        averageMark = foundRank.averageMark,
+                                        contingentGuid = mate.contingentGuid.ifBlank { foundRank.personId },
+                                        profileId = mate.profileId.takeIf { it != 0L } ?: foundRank.profileId,
+                                        gamificationId = mate.gamificationId.ifBlank { foundRank.gamificationId }
                                     )
                                 } else mate
                             }
@@ -6390,7 +6509,13 @@ class MeshRepository(val sessionManager: SessionManager) {
                     }
                 } catch (_: Exception) {}
 
-                updated.putAll(eventMap)
+                // Не теряем уже загруженные ФИО/замены/отмены при листании недель.
+                val existingById = _weekSchedule.value.values.flatten().associateBy { it.id }
+                updated.putAll(
+                    mergeScheduleMeta(eventMap, existingById) { date ->
+                        webScheduleCache[date]?.lessons.orEmpty()
+                    }
+                )
                 _weekSchedule.value = updated
                 sessionManager.cachedWeekSchedule = updated
                 return@withContext true
