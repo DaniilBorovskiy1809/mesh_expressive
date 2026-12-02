@@ -1838,6 +1838,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                     val avg = if (totalWeight > 0.0) validMarks.sumOf { it.effectiveValue * it.weight } / totalWeight else (subj.average?.replace(",", ".")?.toDoubleOrNull() ?: 0.0)
                     SubjectSummary(
                         subject = sName,
+                        subjectId = sId,
                         averageMark = avg,
                         marks = finalMarks,
                         periods = prev?.periods.orEmpty(),
@@ -3152,6 +3153,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                         val avg = if (totalWeight > 0.0) weightedSum / totalWeight else 0.0
                         SubjectSummary(
                             subject = subjName,
+                            subjectId = markItems.firstOrNull()?.subjectId ?: 0L,
                             averageMark = avg,
                             marks = marksList,
                             targetMark = 4.60
@@ -3259,11 +3261,31 @@ class MeshRepository(val sessionManager: SessionManager) {
                         _starLeaders.value = leadersList
                         sessionManager.cachedStarLeaders = leadersList
 
+                        // Геймификация не отдаёт GUID, но он уже есть в рейтинге
+                        // (academicClassRanks) и в предыдущем списке — не теряем его.
+                        val prevByPid = _classmates.value
+                            .filter { it.profileId != 0L }
+                            .associateBy { it.profileId }
+                        val prevByGamif = _classmates.value
+                            .filter { it.gamificationId.isNotBlank() }
+                            .associateBy { it.gamificationId }
+                        val rankByPid = _academicClassRanks.value
+                            .filter { it.profileId != 0L }
+                            .associateBy { it.profileId }
+                        val rankByGamif = _academicClassRanks.value
+                            .filter { it.gamificationId.isNotBlank() }
+                            .associateBy { it.gamificationId }
                         val classmatesList = items.map { item ->
                             val isMe = isCurrentUserRatingItem(item, myGamifId, myProfileId, myFirstName, myLastName)
+                            val guid = prevByPid[item.profileId]?.contingentGuid
+                                ?: prevByGamif[item.gamificationId]?.contingentGuid
+                                ?: rankByPid[item.profileId]?.personId
+                                ?: rankByGamif[item.gamificationId]?.personId
+                                ?: ""
                             ClassmateItem(
                                 profileId = item.profileId,
                                 gamificationId = item.gamificationId,
+                                contingentGuid = guid,
                                 firstName = item.firstName,
                                 lastName = item.lastName,
                                 rank = item.rating,
@@ -3542,14 +3564,33 @@ class MeshRepository(val sessionManager: SessionManager) {
                             _classmates.value = fallbackFromRanks
                             sessionManager.cachedClassmates = fallbackFromRanks
                         } else {
-                            val rankByPid = reconciledAcademicItems.associateBy { it.profileId }
-                            val rankByGamif = reconciledAcademicItems.associateBy { it.gamificationId }
+                            val rankByPid = reconciledAcademicItems
+                                .filter { it.profileId != 0L }
+                                .associateBy { it.profileId }
+                            val rankByGamif = reconciledAcademicItems
+                                .filter { it.gamificationId.isNotBlank() }
+                                .associateBy { it.gamificationId }
+                            // Запасной матч по ФИО: рейтинг получил ФИО для каждого GUID,
+                            // а список «Класс» пришёл из геймификации без GUID.
+                            val rankByName = reconciledAcademicItems
+                                .filter { !it.isCurrentUser && it.displayName.isNotBlank() }
+                                .associateBy { it.displayName.removeSuffix(" (Вы)").trim().lowercase() }
+                            val myRank = reconciledAcademicItems.firstOrNull { it.isCurrentUser }
                             val updated = _classmates.value.map { mate ->
-                                val foundRank = rankByPid[mate.profileId] ?: rankByGamif[mate.gamificationId]
+                                val foundRank = rankByPid[mate.profileId]
+                                    ?: rankByGamif[mate.gamificationId]
+                                    ?: (if (mate.isCurrentUser) {
+                                        myRank
+                                    } else {
+                                        rankByName["${mate.firstName} ${mate.lastName}".trim().lowercase()]
+                                    })
                                 if (foundRank != null) {
                                     mate.copy(
                                         rank = foundRank.rankPlace,
-                                        averageMark = foundRank.averageMark
+                                        averageMark = foundRank.averageMark,
+                                        contingentGuid = mate.contingentGuid.ifBlank { foundRank.personId },
+                                        profileId = mate.profileId.takeIf { it != 0L } ?: foundRank.profileId,
+                                        gamificationId = mate.gamificationId.ifBlank { foundRank.gamificationId }
                                     )
                                 } else mate
                             }
