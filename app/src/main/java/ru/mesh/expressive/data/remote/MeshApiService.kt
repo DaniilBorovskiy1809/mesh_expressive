@@ -140,6 +140,40 @@ data class WebSchoolData(
     val shortName: String? = null
 )
 
+/**
+ * Дневное web-расписание `api/family/web/v1/schedule`.
+ *
+ * В отличие от EventCalendar, здесь у урока есть `lesson.teacher` (ФИО),
+ * `lesson.replaced` (замена) и `lesson.is_cancelled` (отмена).
+ */
+data class WebScheduleResponse(
+    @SerializedName("summary") val summary: String? = null,
+    @SerializedName("date") val date: String? = null,
+    @SerializedName("activities") val activities: List<WebScheduleActivity>? = null,
+    @SerializedName("has_homework") val hasHomework: Boolean? = null
+)
+
+data class WebScheduleActivity(
+    @SerializedName("type") val type: String? = null,
+    @SerializedName("info") val info: String? = null,
+    @SerializedName("begin_time") val beginTime: String? = null,
+    @SerializedName("end_time") val endTime: String? = null,
+    @SerializedName("room_number") val roomNumber: String? = null,
+    @SerializedName("room_name") val roomName: String? = null,
+    @SerializedName("lesson") val lesson: WebScheduleLesson? = null
+)
+
+data class WebScheduleLesson(
+    @SerializedName("schedule_item_id") val scheduleItemId: Long? = null,
+    @SerializedName("subject_id") val subjectId: Long? = null,
+    @SerializedName("subject_name") val subjectName: String? = null,
+    @SerializedName("teacher") val teacher: TeacherResponseDTO? = null,
+    @SerializedName("replaced") val replaced: Boolean? = null,
+    @SerializedName("is_cancelled") val isCancelled: Boolean? = null,
+    @SerializedName("is_missed_lesson") val isMissedLesson: Boolean? = null,
+    @SerializedName("lesson_type") val lessonType: String? = null
+)
+
 data class ClientBalanceResponse(
     @SerializedName("balance")
     val balance: Int? = null,
@@ -340,6 +374,22 @@ interface MeshFamilyWebApi {
         @Query("to") to: String,
         @Header("Authorization") bearerToken: String? = null
     ): Response<List<PeriodScheduleItemDTO>>
+
+    /**
+     * Дневное web-расписание. Нужно для ФИО учителя, `replaced` и
+     * `is_cancelled`: EventCalendar эти поля не отдаёт.
+     */
+    @GET("schedule")
+    suspend fun getSchedule(
+        @Header("Auth-Token") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familyweb",
+        @Header("X-Mes-RoleId") roleId: String = "1",
+        @Header("Profile-Type") profileType: String = "student",
+        @Query("student_id") studentId: Long,
+        @Query("date") date: String,
+        @Header("Authorization") bearerToken: String? = null
+    ): Response<WebScheduleResponse>
 }
 
 data class ProfileInfoItemDTO(
