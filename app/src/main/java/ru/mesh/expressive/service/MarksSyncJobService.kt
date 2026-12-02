@@ -23,6 +23,7 @@ class MarksSyncJobService : JobService() {
         serviceScope.launch {
             try {
                 MarksNotificationManager.pollNotificationsSearch(applicationContext, sessionManager)
+                ru.mesh.expressive.ui.widgets.WidgetUpdateManager.updateAllWidgets(applicationContext)
             } catch (_: Exception) {
             } finally {
                 jobFinished(params, false)

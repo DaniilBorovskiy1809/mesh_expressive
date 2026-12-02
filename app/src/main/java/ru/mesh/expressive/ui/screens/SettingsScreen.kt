@@ -170,7 +170,8 @@ fun SettingsScreen(
             "GENERAL" to "Общее",
             "APPEARANCE" to "Вид",
             "STUDY" to "Учёба",
-            "NOTIFICATIONS" to "Уведомления"
+            "NOTIFICATIONS" to "Уведомления",
+            "WIDGETS" to "Виджеты"
         )
     }
     var selectedSettingsTab by remember { mutableStateOf(settingsTabs.first()) }
@@ -925,6 +926,13 @@ fun SettingsScreen(
 
         } // end NOTIFICATIONS
 
+        if (selectedSettingsTab.first == "WIDGETS") {
+            widgetsSettingsItems(
+                context = context,
+                sessionManager = viewModel.sessionManager
+            )
+        } // end WIDGETS
+
         if (selectedSettingsTab.first == "GENERAL") {
         // 6. Section: Синхронизация и обновления
         item {
@@ -1494,7 +1502,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsSectionHeader(title: String) {
+internal fun SettingsSectionHeader(title: String) {
     Text(
         text = title,
         style = MaterialTheme.typography.labelLarge,
@@ -1505,7 +1513,7 @@ private fun SettingsSectionHeader(title: String) {
 }
 
 @Composable
-private fun ExpressiveSegmentedCard(
+internal fun ExpressiveSegmentedCard(
     index: Int,
     count: Int,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1729,7 +1737,7 @@ private fun SnowSliderRow(
 }
 
 @Composable
-private fun SettingsToggleRow(
+internal fun SettingsToggleRow(
     icon: ImageVector,
     title: String,
     subtitle: String,

@@ -124,6 +124,94 @@
         <receiver
             android:name=".service.MarksSyncReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".ui.widgets.WidgetTickReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".ui.widgets.ScheduleWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_schedule_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_schedule_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widgets.MarksWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_marks_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_marks_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widgets.HomeworkWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_homework_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_homework_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widgets.CarouselWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_carousel_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_carousel_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widgets.CountdownWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_countdown_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_countdown_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widgets.DashboardWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_dashboard_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_dashboard_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widgets.EventsAttendanceWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_events_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_events_info" />
+        </receiver>
     </application>
 
 </manifest>

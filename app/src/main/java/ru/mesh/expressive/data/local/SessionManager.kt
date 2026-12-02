@@ -446,6 +446,46 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("is_amoled_dark", false)
         set(value) = prefs.edit().putBoolean("is_amoled_dark", value).apply()
 
+    var carouselWidgetIndex: Int
+        get() = prefs.getInt("carousel_widget_index", 0)
+        set(value) = prefs.edit().putInt("carousel_widget_index", value).apply()
+
+    var carouselWidgetDirection: Int
+        get() = prefs.getInt("carousel_widget_direction", 1)
+        set(value) = prefs.edit().putInt("carousel_widget_direction", value).apply()
+
+    var widgetWavyProgress: Boolean
+        get() = prefs.getBoolean("widget_wavy_progress", true)
+        set(value) = prefs.edit().putBoolean("widget_wavy_progress", value).apply()
+
+    var widgetLiveProgressBg: Boolean
+        get() = prefs.getBoolean("widget_live_progress_bg", true)
+        set(value) = prefs.edit().putBoolean("widget_live_progress_bg", value).apply()
+
+    var widgetShowRoom: Boolean
+        get() = prefs.getBoolean("widget_show_room", true)
+        set(value) = prefs.edit().putBoolean("widget_show_room", value).apply()
+
+    var widgetHideBalance: Boolean
+        get() = prefs.getBoolean("widget_hide_balance", false)
+        set(value) = prefs.edit().putBoolean("widget_hide_balance", value).apply()
+
+    var widgetAutoTomorrow: Boolean
+        get() = prefs.getBoolean("widget_auto_tomorrow", true)
+        set(value) = prefs.edit().putBoolean("widget_auto_tomorrow", value).apply()
+
+    var widgetUseAppTheme: Boolean
+        get() = prefs.getBoolean("widget_use_app_theme", true)
+        set(value) = prefs.edit().putBoolean("widget_use_app_theme", value).apply()
+
+    var widgetTickIntervalSec: Int
+        get() = prefs.getInt("widget_tick_interval_sec", 60)
+        set(value) = prefs.edit().putInt("widget_tick_interval_sec", value).apply()
+
+    var widgetAlphaPercent: Int
+        get() = prefs.getInt("widget_alpha_percent", 100)
+        set(value) = prefs.edit().putInt("widget_alpha_percent", value).apply()
+
     var dockStyle: String
         get() = prefs.getString("dock_style", "CONNECTED") ?: "CONNECTED"
         set(value) = prefs.edit().putString("dock_style", value).apply()

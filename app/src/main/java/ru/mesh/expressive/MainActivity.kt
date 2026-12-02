@@ -77,8 +77,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleDeepLink(intent: android.content.Intent?) {
-        val uri = intent?.data ?: return
         val vm = viewModelRef ?: return
+        val widgetTabName = intent?.getStringExtra(ru.mesh.expressive.ui.widgets.WidgetExtras.EXTRA_TARGET_TAB)
+        if (!widgetTabName.isNullOrBlank()) {
+            intent.removeExtra(ru.mesh.expressive.ui.widgets.WidgetExtras.EXTRA_TARGET_TAB)
+            runCatching {
+                ru.mesh.expressive.ui.viewmodel.MainTab.valueOf(widgetTabName)
+            }.getOrNull()?.let { tab ->
+                if (vm.sessionManager.isLoggedIn) {
+                    vm.selectTab(tab)
+                }
+            }
+        }
+        val uri = intent?.data ?: return
         if (uri.scheme == "dnevnik-mes" || uri.scheme == "dnevnik-myschool" || uri.scheme == "diary-po" || uri.scheme == "gosuslugi-school") {
             intent.data = null
             vm.handleAuthDeepLink(uri)
