@@ -116,7 +116,9 @@ data class LessonMaterialItem(
     val isFile: Boolean = false,
     val isDone: Boolean = false,
     val needsReview: Boolean = false,
-    val resultScoreText: String? = null
+    val resultScoreText: String? = null,
+    val materialUuid: String? = null,
+    val homeworkEntryId: Long? = null
 )
 
 data class StudentWorkFileDTO(

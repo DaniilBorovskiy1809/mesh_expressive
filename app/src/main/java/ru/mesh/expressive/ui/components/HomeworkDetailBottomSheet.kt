@@ -329,8 +329,9 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                         viewModel.openTestExecution(
                                             url = url,
                                             title = "${hw.subject}: ${testMat.title}",
-                                            homeworkEntryId = hw.homeworkEntryStudentId ?: hw.id.toLongOrNull(),
-                                            materialUuid = hw.materialRefs?.getOrNull(idx)?.uuid
+                                            homeworkEntryId = testMat.homeworkEntryId ?: hw.homeworkEntryStudentId ?: hw.id.toLongOrNull(),
+                                            materialUuid = testMat.materialUuid
+                                                ?: hw.materialRefs?.getOrNull(idx)?.uuid
                                                 ?: hw.materialRefs?.firstOrNull()?.uuid
                                         )
                                     }

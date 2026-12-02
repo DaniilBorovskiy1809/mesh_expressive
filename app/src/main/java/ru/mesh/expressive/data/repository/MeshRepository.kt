@@ -5002,7 +5002,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                                     isFile = false,
                                     isDone = lrsStatus?.isDone == true,
                                     needsReview = lrsStatus?.needsReview == true,
-                                    resultScoreText = lrsStatus?.scoreText
+                                    resultScoreText = lrsStatus?.scoreText,
+                                    materialUuid = materialUuid,
+                                    homeworkEntryId = hwIds.second ?: hwIds.first
                                 )
                             )
                         } else {
@@ -5234,7 +5236,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                                             isFile = false,
                                             isDone = lrsStatus?.isDone == true,
                                             needsReview = lrsStatus?.needsReview == true,
-                                            resultScoreText = lrsStatus?.scoreText
+                                            resultScoreText = lrsStatus?.scoreText,
+                                            materialUuid = materialUuid,
+                                            homeworkEntryId = hwEntryId
                                         )
                                     )
                                 } else {
@@ -5544,7 +5548,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 ?: Regex("""homework_entry_id=(\d+)""").find(decodedUrl)?.groupValues?.getOrNull(1)?.toLongOrNull()
             val resolvedMaterialUuid = materialUuid?.takeIf { it.isNotBlank() }
                 ?: Regex("""/cms/materials/([0-9a-fA-F-]{8,})""").find(decodedUrl)?.groupValues?.getOrNull(1)
-                ?: Regex("""material_id=([0-9a-fA-F-]{8,})""").find(decodedUrl)?.groupValues?.getOrNull(1)
+                ?: Regex("""(?:material_id|materialId|uuid)=([0-9a-fA-F-]{8,})""").find(decodedUrl)?.groupValues?.getOrNull(1)
             if (resolvedEntryId != null && resolvedEntryId > 0L && !resolvedMaterialUuid.isNullOrBlank()) {
                 val token = sessionManager.authToken?.removePrefix("Bearer ")?.trim().orEmpty()
                 val pid = sessionManager.profileId?.toLongOrNull()?.takeIf { it > 0L }

@@ -807,7 +807,12 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 DigitalTestMaterialRow(
                                     testMat = testMat,
                                     onOpen = { url ->
-                                        viewModel.openTestExecution(url, "${lesson.subject}: ${testMat.title}")
+                                        viewModel.openTestExecution(
+                                            url = url,
+                                            title = "${lesson.subject}: ${testMat.title}",
+                                            homeworkEntryId = testMat.homeworkEntryId,
+                                            materialUuid = testMat.materialUuid
+                                        )
                                     }
                                 )
                             }
