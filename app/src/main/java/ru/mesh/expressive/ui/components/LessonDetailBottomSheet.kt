@@ -575,7 +575,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                         shape = ExpressiveSheetCardShape,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
                     ) {
-                        Column(modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 10.dp)) {
+                        Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     Icons.Rounded.Place,
@@ -596,14 +596,6 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 text = placeAddress,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "by Mishel4_2",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f),
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.End
                             )
                         }
                     }

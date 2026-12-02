@@ -131,17 +131,54 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
         }
     }
 
-    // Все оценки текущего выбранного периода, сгруппированные по датам
-    val allMarksGroupedByDate = remember(displaySubjectSummaries) {
-        displaySubjectSummaries.flatMap { it.marks }
+    var selectedControlForm by remember { mutableStateOf<String?>(null) }
+
+    val availableControlForms = remember(displaySubjectSummaries) {
+        displaySubjectSummaries
+            .flatMap { it.marks }
+            .mapNotNull { it.controlFormName?.trim()?.takeIf(String::isNotBlank) }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key to it.value }
+    }
+
+    val activeControlForm = selectedControlForm?.takeIf { sel ->
+        availableControlForms.any { it.first.equals(sel, ignoreCase = true) }
+    }
+
+    val filteredSubjectSummaries = remember(displaySubjectSummaries, activeControlForm, showWeightedGpa) {
+        val filterForm = activeControlForm ?: return@remember displaySubjectSummaries
+        displaySubjectSummaries.mapNotNull { subj ->
+            val matchedMarks = subj.marks.filter {
+                it.controlFormName?.trim().equals(filterForm, ignoreCase = true)
+            }
+            if (matchedMarks.isEmpty()) return@mapNotNull null
+            val valid = matchedMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
+            val avg = if (valid.isNotEmpty()) {
+                if (showWeightedGpa) {
+                    val wTotal = valid.sumOf { it.weight }
+                    if (wTotal > 0.0) valid.sumOf { it.effectiveValue * it.weight } / wTotal else 0.0
+                } else {
+                    valid.map { it.effectiveValue }.average()
+                }
+            } else 0.0
+            subj.copy(marks = matchedMarks, averageMark = avg)
+        }
+    }
+
+    // Все оценки текущего выбранного периода (и фильтра формы контроля), сгруппированные по датам
+    val allMarksGroupedByDate = remember(filteredSubjectSummaries) {
+        filteredSubjectSummaries.flatMap { it.marks }
             .groupBy { it.date }
             .toList()
             .sortedByDescending { it.first }
     }
 
     // Оценки, требующие исправления (только активные точки с неистекшим сроком сдачи)
-    val fixableMarks = remember(displaySubjectSummaries) {
-        displaySubjectSummaries.flatMap { it.marks }
+    val fixableMarks = remember(filteredSubjectSummaries) {
+        filteredSubjectSummaries.flatMap { it.marks }
             .filter { mark ->
                 val hasPoint = mark.isPoint || !mark.pointDate.isNullOrBlank() || mark.rawValue.endsWith(".") || mark.rawValue == "."
                 hasPoint && !mark.isPointExpired
@@ -203,20 +240,22 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     var highlightedSubject by remember { mutableStateOf<String?>(null) }
     var expandedSearchSubject by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(pendingMarkSubjectScroll, displaySubjectSummaries, viewMode) {
+    LaunchedEffect(pendingMarkSubjectScroll, filteredSubjectSummaries, viewMode) {
         val targetSubject = pendingMarkSubjectScroll ?: return@LaunchedEffect
         if (viewMode != MarksViewMode.BY_SUBJECT) {
             viewModel.setMarksViewMode(MarksViewMode.BY_SUBJECT)
             return@LaunchedEffect
         }
-        val idx = displaySubjectSummaries.indexOfFirst {
+        val idx = filteredSubjectSummaries.indexOfFirst {
             it.subject.equals(targetSubject, ignoreCase = true)
         }
         if (idx >= 0) {
-            expandedSearchSubject = displaySubjectSummaries[idx].subject
-            highlightedSubject = displaySubjectSummaries[idx].subject
+            expandedSearchSubject = filteredSubjectSummaries[idx].subject
+            highlightedSubject = filteredSubjectSummaries[idx].subject
             listState.animateScrollToItem(3 + idx)
             viewModel.clearPendingMarkSubjectScroll()
+        } else if (activeControlForm != null) {
+            selectedControlForm = null
         } else if (selectedPeriod.id != "all") {
             selectedPeriod = allPeriodsOption
         } else {
@@ -402,7 +441,11 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (viewMode == MarksViewMode.BY_SUBJECT) "${displaySubjectSummaries.size} предметов" else "${allMarksGroupedByDate.sumOf { it.second.size }} оценок",
+                                text = when {
+                                    activeControlForm != null -> "${filteredSubjectSummaries.size} предм. • ${filteredSubjectSummaries.sumOf { it.marks.size }} оц."
+                                    viewMode == MarksViewMode.BY_SUBJECT -> "${filteredSubjectSummaries.size} предметов"
+                                    else -> "${allMarksGroupedByDate.sumOf { it.second.size }} оценок"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1
@@ -422,18 +465,54 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     }
                 }
 
+                if (availableControlForms.size >= 2) {
+                    item(key = "control_form_filter") {
+                        androidx.compose.foundation.lazy.LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            item(key = "cf_all") {
+                                FilterChip(
+                                    selected = activeControlForm == null,
+                                    onClick = { selectedControlForm = null },
+                                    label = { Text("Все") },
+                                    shape = PillShape
+                                )
+                            }
+                            items(
+                                items = availableControlForms,
+                                key = { "cf_${it.first}" }
+                            ) { (formName, count) ->
+                                val isSel = activeControlForm.equals(formName, ignoreCase = true)
+                                FilterChip(
+                                    selected = isSel,
+                                    onClick = {
+                                        selectedControlForm = if (isSel) null else formName
+                                    },
+                                    label = { Text("$formName • $count") },
+                                    shape = PillShape
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // 4. Content by Mode
-                if (displaySubjectSummaries.isEmpty()) {
+                if (filteredSubjectSummaries.isEmpty()) {
                     item(key = "marks_empty") {
                         ru.mesh.expressive.ui.components.ExpressiveEmptyState(
                             title = "Здесь ничего нет",
-                            subtitle = "В выбранном учебном периоде выставленных оценок нет",
+                            subtitle = if (activeControlForm != null) {
+                                "Оценок с типом «$activeControlForm» в этом периоде нет"
+                            } else {
+                                "В выбранном учебном периоде выставленных оценок нет"
+                            },
                             icon = Icons.Rounded.Inbox
                         )
                     }
                 } else if (viewMode == MarksViewMode.BY_SUBJECT) {
                     itemsIndexed(
-                        items = displaySubjectSummaries,
+                        items = filteredSubjectSummaries,
                         key = { index, it -> "${index}_${it.subjectId}_${it.subject}" },
                         contentType = { _, _ -> "subject" }
                     ) { _, subject ->
