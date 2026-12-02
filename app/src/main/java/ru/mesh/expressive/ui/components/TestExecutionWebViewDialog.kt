@@ -77,10 +77,23 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
         var progress by remember { mutableIntStateOf(0) }
         var isPageLoading by remember { mutableStateOf(true) }
         var webViewRef by remember { mutableStateOf<WebView?>(null) }
+        var webViewInstanceKey by remember(targetUrl) { mutableIntStateOf(0) }
         var loadErrorText by remember(targetUrl) { mutableStateOf<String?>(null) }
         val coroutineScope = rememberCoroutineScope()
         val pendingNonceRef = remember { java.util.concurrent.atomic.AtomicReference<String?>(null) }
         var pendingCdzExport by remember { mutableStateOf<PendingCdzExportData?>(null) }
+
+        DisposableEffect(targetUrl, webViewInstanceKey) {
+            onDispose {
+                val wv = webViewRef
+                webViewRef = null
+                runCatching {
+                    wv?.stopLoading()
+                    (wv?.parent as? android.view.ViewGroup)?.removeView(wv)
+                    wv?.destroy()
+                }
+            }
+        }
 
         Dialog(
             onDismissRequest = { viewModel.closeTestExecution() },
@@ -142,6 +155,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                         .fillMaxSize()
                         .padding(paddingValues)
                 ) {
+                    key(targetUrl, webViewInstanceKey) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
@@ -314,6 +328,26 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                             }
                                         }
                                     }
+
+                                    override fun onRenderProcessGone(
+                                        view: WebView?,
+                                        detail: RenderProcessGoneDetail?
+                                    ): Boolean {
+                                        ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                                            "CDZ_WEBVIEW",
+                                            "onRenderProcessGone didCrash=${detail?.didCrash()}"
+                                        )
+                                        isPageLoading = false
+                                        loadErrorText = "Страница ЦДЗ закрыта системой из-за нехватки памяти. Нажмите «Повторить», чтобы открыть её снова."
+                                        if (webViewRef === view) {
+                                            webViewRef = null
+                                        }
+                                        runCatching {
+                                            (view?.parent as? android.view.ViewGroup)?.removeView(view)
+                                            view?.destroy()
+                                        }
+                                        return true
+                                    }
                                 }
 
                                 webChromeClient = object : WebChromeClient() {
@@ -378,8 +412,12 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                     val triggerLoad = {
                                         if (!started) {
                                             started = true
-                                            cookieManager.flush()
-                                            loadUrl(targetUrl)
+                                            post {
+                                                runCatching {
+                                                    cookieManager.flush()
+                                                    loadUrl(targetUrl)
+                                                }
+                                            }
                                         }
                                     }
                                     cookieOps.forEach { (u, c) ->
@@ -394,6 +432,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                             }
                         }
                     )
+                    }
 
                     if (loadErrorText != null) {
                         Surface(
@@ -423,7 +462,11 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Button(onClick = {
                                         loadErrorText = null
-                                        webViewRef?.reload()
+                                        if (webViewRef != null) {
+                                            webViewRef?.reload()
+                                        } else {
+                                            webViewInstanceKey++
+                                        }
                                     }) {
                                         Text("Повторить")
                                     }

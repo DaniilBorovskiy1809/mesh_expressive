@@ -1319,9 +1319,9 @@ object MeshNetworkClient {
             val auth = request.header("Authorization") ?: request.header("Auth-Token")
             val path = request.url.encodedPath
             val isCoreDiaryEndpoint = path.contains("/api/family/") ||
-                path.contains("/api/profeducation/family/") ||
-                path.contains("/api/eventcalendar/") ||
-                path.contains("/api/profeducation/eventcalendar/")
+                path.contains("/api/ej/") ||
+                path.contains("/api/profeducation/") ||
+                path.contains("/api/eventcalendar/")
             if (!auth.isNullOrBlank() && isCoreDiaryEndpoint) {
                 val now = System.currentTimeMillis()
                 if (now - lastUnauthorizedNotifyMs > 30_000L) {

@@ -813,7 +813,7 @@ class MeshMainViewModel(
         _isTokenRefreshOverlayDismissed.value = false
         viewModelScope.launch {
             val res = if (selectedRegion.value.isGosuslugiProvider) {
-                gosuslugiAuthManager.refreshSession()
+                gosuslugiAuthManager.refreshSession(forceEsiaRefresh = true)
             } else {
                 oauthManager.refreshTokens()
             }
@@ -846,6 +846,9 @@ class MeshMainViewModel(
         _isTokenRefreshOverlayDismissed.value = false
         sessionManager.authToken = newToken
         refreshData()
+        if (_currentTab.value == MainTab.WORKBOOK || workbookState.value.error != null) {
+            loadWorkbookOverview(forceRefresh = true)
+        }
     }
 
     fun onTokenRefreshFailed() {

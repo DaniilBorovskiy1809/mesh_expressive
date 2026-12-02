@@ -5699,8 +5699,8 @@ class MeshRepository(val sessionManager: SessionManager) {
     private suspend fun fetchGosuslugiRemoteDataInternal() = withContext(Dispatchers.IO) {
         try {
             _epguSyncError.value = null
-            if ((sessionManager.epguSessionId?.trim()?.length ?: 0) < 8 || sessionManager.epguAccessToken.isNullOrBlank()) {
-                val refreshRes = gosuslugiAuth.refreshSession()
+            if (sessionManager.epguSessionId.isNullOrBlank() || sessionManager.epguAccessToken.isNullOrBlank()) {
+                val refreshRes = gosuslugiAuth.refreshSession(forceEsiaRefresh = true)
                 if (refreshRes.isFailure) {
                     notifyUnauthorized()
                     return@withContext
@@ -8009,6 +8009,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                     subjectsResp?.isSuccessful != true &&
                     latestResp?.isSuccessful != true
                 val firstCode = periodsResp?.code() ?: subjectsResp?.code() ?: latestResp?.code()
+                if (allFailed && firstCode == 401) {
+                    notifyUnauthorized()
+                }
 
                 _workbookState.value = _workbookState.value.copy(
                     isLoading = false,

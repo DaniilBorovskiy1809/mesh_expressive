@@ -187,6 +187,7 @@ fun ExpressiveCapsuleDock(
     ) {
         Surface(
             modifier = Modifier
+                .weight(1f, fill = false)
                 .height(62.dp)
                 .onGloballyPositioned { coords ->
                     dockWidth = coords.size.width.toFloat()
@@ -279,9 +280,10 @@ fun ExpressiveCapsuleDock(
                         label = "capsuleScale_${tab.name}"
                     )
 
+                    val slotMinWidth = if (tabs.size >= 5) 42.dp else 48.dp
                     Surface(
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 46.dp)
+                            .defaultMinSize(minWidth = slotMinWidth, minHeight = 46.dp)
                             .height(46.dp)
                             .graphicsLayer {
                                 scaleX = activeScale
@@ -300,7 +302,7 @@ fun ExpressiveCapsuleDock(
                     ) {
                         Row(
                             modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 46.dp)
+                                .defaultMinSize(minWidth = slotMinWidth, minHeight = 46.dp)
                                 .padding(horizontal = horizontalPadding.coerceAtLeast(0.dp)),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
@@ -325,7 +327,8 @@ fun ExpressiveCapsuleDock(
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = contentColor,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                     )
                                 }
                             }

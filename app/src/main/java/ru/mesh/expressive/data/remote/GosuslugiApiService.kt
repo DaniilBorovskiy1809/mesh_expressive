@@ -919,6 +919,11 @@ object GosuslugiApiClient {
                         val cVal = pair.substring(eqIdx + 1).trim()
                         if (cName.isNotEmpty() && cVal.isNotEmpty()) {
                             dynamicCookies[cName] = cVal
+                            if (cName == "sp_session") sessionManager.epguSessionId = cVal
+                            if (cName == "acc_t") {
+                                sessionManager.epguAccessToken = cVal
+                                sessionManager.authToken = cVal
+                            }
                         }
                     }
                 }
