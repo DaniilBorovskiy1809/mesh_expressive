@@ -8,7 +8,8 @@
 /captures
 .externalNativeBuild
 .cxx
-decompiled/decompiled/
+decompiled/
+releases/
 *.apk
 *.mp4
 GEMINI.md
