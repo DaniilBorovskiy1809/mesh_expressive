@@ -659,7 +659,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 val profResp = MeshNetworkClient.gamificationApi.getGamificationProfile(
                     token = bearerToken,
                     profileId = dynamicProfileId,
-                    subsystem = "familymp",
+                    subsystem = RegionRegistry.currentRegion.mesSubsystem,
                     clientType = "diary-mobile",
                     personId = guid
                 )
@@ -4629,7 +4629,7 @@ class MeshRepository(val sessionManager: SessionManager) {
     }
 
     suspend fun fetchLessonClassRank(lesson: LessonScheduleItem): List<AcademicClassRankItem> = withContext(Dispatchers.IO) {
-        if (!RegionRegistry.currentRegion.supportsMoscowExclusiveFeatures) {
+        if (RegionRegistry.currentRegion.isGosuslugiProvider || RegionRegistry.currentRegion.isCollege) {
             return@withContext emptyList()
         }
         val token = sessionManager.authToken ?: return@withContext emptyList()

@@ -52,8 +52,90 @@ internal data class GroupedRankEntry(
     val containsMe: Boolean,
     val myStatus: String,
     val resolvedNames: List<String>,
-    val widthFraction: Float
+    val widthFraction: Float,
+    val customTitle: String? = null
 )
+
+private fun isMeRankItem(item: AcademicClassRankItem, profile: StudentProfile): Boolean =
+    item.isCurrentUser ||
+        (profile.contingentGuid.isNotBlank() && item.personId.equals(profile.contingentGuid, ignoreCase = true)) ||
+        item.displayName.contains("(Вы)", ignoreCase = true) ||
+        item.displayName.equals("Вы", ignoreCase = true)
+
+private fun isPlaceholderRankName(name: String): Boolean {
+    val trimmed = name.trim()
+    if (trimmed.isBlank()) return true
+    if (trimmed.equals("Одноклассник", ignoreCase = true) || trimmed.equals("Ученик", ignoreCase = true)) return true
+    return Regex("^Ученик\\s+\\d+$", RegexOption.IGNORE_CASE).matches(trimmed)
+}
+
+internal fun buildDisplayRanks(
+    ranks: List<AcademicClassRankItem>,
+    profile: StudentProfile,
+    fallbackClassRank: Int = 0
+): Pair<List<GroupedRankEntry>, Boolean> {
+    if (ranks.isEmpty()) return emptyList<GroupedRankEntry>() to false
+
+    val hasDeanonymizedNames = ranks.any { !isMeRankItem(it, profile) && !isPlaceholderRankName(it.displayName) }
+    if (!hasDeanonymizedNames) {
+        return groupAndStackClassRanks(ranks, profile, fallbackClassRank) to true
+    }
+
+    val validMarks = ranks.map { it.averageMark }.filter { it > 0.0 }
+    val maxMark = validMarks.maxOrNull() ?: 5.0
+    val minMark = validMarks.minOrNull() ?: 2.0
+    val hasAnyExplicitMe = ranks.any { isMeRankItem(it, profile) }
+    var assignedFallbackMe = false
+
+    val sorted = ranks.sortedWith(
+        compareBy<AcademicClassRankItem> { if (it.rankPlace > 0) it.rankPlace else Int.MAX_VALUE }
+            .thenByDescending { it.averageMark }
+            .thenByDescending { isMeRankItem(it, profile) }
+    )
+
+    val entries = sorted.map { item ->
+        val explicitMe = isMeRankItem(item, profile)
+        val isMe = if (explicitMe) {
+            true
+        } else if (!hasAnyExplicitMe && !assignedFallbackMe && fallbackClassRank > 0 && item.rankPlace == fallbackClassRank) {
+            assignedFallbackMe = true
+            true
+        } else {
+            false
+        }
+        val avg = item.averageMark
+        val widthFraction = if (avg > 0.0 && maxMark >= minMark) {
+            (((avg - minMark) + 2.5) / ((maxMark - minMark) + 2.5)).toFloat().coerceIn(0.34f, 1f)
+        } else {
+            0.34f
+        }
+        val title = if (isMe) {
+            val rawName = item.displayName.trim()
+            when {
+                rawName.isNotBlank() && !isPlaceholderRankName(rawName) ->
+                    if (rawName.contains("(Вы)", ignoreCase = true) || rawName.equals("Вы", ignoreCase = true)) rawName else "$rawName (Вы)"
+                profile.lastName.isNotBlank() || profile.firstName.isNotBlank() ->
+                    "${profile.lastName} ${profile.firstName}".trim() + " (Вы)"
+                else -> "Вы"
+            }
+        } else {
+            item.displayName.trim().takeIf { !isPlaceholderRankName(it) } ?: "Одноклассник"
+        }
+
+        GroupedRankEntry(
+            rankPlace = if (item.rankPlace > 0) item.rankPlace else 0,
+            averageMark = avg,
+            studentCount = 1,
+            containsMe = isMe,
+            myStatus = item.rankStatus,
+            resolvedNames = listOf(title),
+            widthFraction = widthFraction,
+            customTitle = title
+        )
+    }
+
+    return entries to false
+}
 
 internal fun groupAndStackClassRanks(
     ranks: List<AcademicClassRankItem>,
@@ -66,13 +148,7 @@ internal fun groupAndStackClassRanks(
     val maxMark = validMarks.maxOrNull() ?: 5.0
     val minMark = validMarks.minOrNull() ?: 2.0
 
-    fun isMeItem(item: AcademicClassRankItem): Boolean =
-        item.isCurrentUser ||
-            (profile.contingentGuid.isNotBlank() && item.personId.equals(profile.contingentGuid, ignoreCase = true)) ||
-            item.displayName.contains("(Вы)", ignoreCase = true) ||
-            item.displayName.equals("Вы", ignoreCase = true)
-
-    val hasAnyExplicitMe = ranks.any { isMeItem(it) }
+    val hasAnyExplicitMe = ranks.any { isMeRankItem(it, profile) }
 
     // Группируем по rankPlace, сохраняя порядок мест
     val grouped = linkedMapOf<Int, MutableList<AcademicClassRankItem>>()
@@ -82,7 +158,7 @@ internal fun groupAndStackClassRanks(
     }
 
     return grouped.entries.map { (placeKey, members) ->
-        val meItem = members.firstOrNull { isMeItem(it) }
+        val meItem = members.firstOrNull { isMeRankItem(it, profile) }
         val containsMe = meItem != null ||
             (!hasAnyExplicitMe && fallbackClassRank > 0 && placeKey == fallbackClassRank)
         val avg = meItem?.averageMark?.takeIf { it > 0.0 }
@@ -207,8 +283,8 @@ internal fun RatingScreenContent(
     }
 
     val fallbackRank = if (selectedRatingSubjectId == null && ratingPeriodMode == RatingPeriodMode.YEAR) rating.classRank else 0
-    val groupedRanks = remember(currentRanks, profile, fallbackRank) {
-        groupAndStackClassRanks(currentRanks, profile, fallbackRank)
+    val (groupedRanks, isGroupedByPlace) = remember(currentRanks, profile, fallbackRank) {
+        buildDisplayRanks(currentRanks, profile, fallbackRank)
     }
 
     ExpressivePullToRefreshBox(
@@ -489,7 +565,11 @@ internal fun RatingScreenContent(
                             color = MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
                             Text(
-                                text = "${currentRanks.size} ${pluralizeStudents(currentRanks.size)} • ${groupedRanks.size} мест",
+                                text = if (isGroupedByPlace) {
+                                    "${currentRanks.size} ${pluralizeStudents(currentRanks.size)} • ${groupedRanks.size} мест"
+                                } else {
+                                    "${groupedRanks.size} ${pluralizeStudents(groupedRanks.size)}"
+                                },
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
@@ -652,7 +732,7 @@ private fun StackedRankBarRow(
                     Spacer(modifier = Modifier.width(12.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
-                        val headline = when {
+                        val headline = entry.customTitle ?: when {
                             entry.containsMe && entry.studentCount > 1 -> {
                                 "Вы и ещё ${entry.studentCount - 1}"
                             }
