@@ -690,13 +690,13 @@ fun PromoAttendancePinkPreview() {
             dateFormatted = "28 ноября",
             dayOfWeek = "Суббота",
             isToday = true,
-            visit = SchoolVisitRecord(date = "28 ноября", timeIn = "08:19", timeOut = "14:42", duration = "6 ч 23 мин")
+            visits = listOf(SchoolVisitRecord(date = "28 ноября", timeIn = "08:19", timeOut = "14:42", duration = "6 ч 23 мин"))
         ),
         AttendanceDayRecord(
             rawDate = "2026-11-27",
             dateFormatted = "27 ноября",
             dayOfWeek = "Пятница",
-            visit = SchoolVisitRecord(date = "27 ноября", timeIn = "08:14", timeOut = "15:10", duration = "6 ч 56 мин")
+            visits = listOf(SchoolVisitRecord(date = "27 ноября", timeIn = "08:14", timeOut = "15:10", duration = "6 ч 56 мин"))
         )
     )
     PromoPinkMonetTheme {

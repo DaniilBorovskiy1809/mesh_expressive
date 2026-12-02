@@ -528,10 +528,14 @@ fun DailyAttendanceTimelineCard(record: AttendanceDayRecord) {
                 }
             }
 
-            // Turnstiles (Moskvenok)
-            if (record.visit != null) {
+            // Turnstiles (Moskvenok) — за день может быть несколько проходов
+            if (record.visits.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
-                MoskvenokTurnstileRow(visit = record.visit)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    record.visits.forEach { visit ->
+                        MoskvenokTurnstileRow(visit = visit)
+                    }
+                }
             }
 
             // Missed Lessons / Absence Reasons
