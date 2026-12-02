@@ -2437,12 +2437,21 @@ class MeshMainViewModel(
     private fun findLessonIdInSchedule(homework: ru.mesh.expressive.data.model.HomeworkItem): Long? {
         val targetDate = homework.rawTargetDate.ifBlank { homework.rawDueDate }.substringBefore("T")
         val candidates = if (targetDate.isNotBlank()) weekSchedule.value[targetDate].orEmpty() else emptyList()
+        val descTrimmed = homework.description.trim()
         val matched = candidates.firstOrNull {
+            it.subject.equals(homework.subject, ignoreCase = true) &&
+                !it.homework.isNullOrBlank() &&
+                descTrimmed.isNotBlank() &&
+                it.homework.trim().equals(descTrimmed, ignoreCase = true)
+        } ?: candidates.firstOrNull {
+            it.subject.equals(homework.subject, ignoreCase = true) && !it.homework.isNullOrBlank()
+        } ?: candidates.firstOrNull {
             it.subject.equals(homework.subject, ignoreCase = true)
         } ?: weekSchedule.value.values.flatten().firstOrNull {
             it.subject.equals(homework.subject, ignoreCase = true) &&
                 !it.homework.isNullOrBlank() &&
-                it.homework.trim() == homework.description.trim()
+                descTrimmed.isNotBlank() &&
+                it.homework.trim().equals(descTrimmed, ignoreCase = true)
         }
         return matched?.id?.toLongOrNull()
     }
@@ -2484,7 +2493,8 @@ class MeshMainViewModel(
             (normalizedHomework.hasDigitalTest && normalizedHomework.digitalTestUrl.isNullOrBlank())
         val hasMaterialRefs = !normalizedHomework.materialRefs.isNullOrEmpty() || normalizedHomework.hasDigitalTest
         val canLoadDateRange = initialLessonId == null && targetDate.length == 10 &&
-            (normalizedHomework.hasDigitalTest || normalizedHomework.materialsCount > 0 || !normalizedHomework.materialRefs.isNullOrEmpty() || hasMisclassifiedTestInFiles)
+            (normalizedHomework.teacherFiles.isEmpty() && normalizedHomework.testMaterials.isEmpty() ||
+                normalizedHomework.hasDigitalTest || normalizedHomework.materialsCount > 0 || !normalizedHomework.materialRefs.isNullOrEmpty() || hasMisclassifiedTestInFiles)
         if (needsMaterialsFetch && ((initialLessonId != null && initialLessonId > 0) || hasMaterialRefs || canLoadDateRange || hasMisclassifiedTestInFiles)) {
             _isLoadingHomeworkMaterials.value = true
             viewModelScope.launch {

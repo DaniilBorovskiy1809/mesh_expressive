@@ -48,9 +48,13 @@ internal fun isExplicitDigitalTest(
     val normTypeName = typeName.orEmpty().trim().lowercase()
     return normType in DIGITAL_TEST_MATERIAL_TYPES ||
         normType.contains("test") ||
+        normType.contains("digital_teacher") ||
+        normType.contains("smart_task") ||
+        normType.contains("partner") ||
         normTypeName.contains("тест") ||
         normTypeName.contains("кратковремен") ||
-        normTypeName.contains("цдз")
+        normTypeName.contains("цдз") ||
+        normTypeName.contains("цифровой учитель")
 }
 
 internal fun partitionTestAndFileMaterials(
@@ -87,12 +91,17 @@ internal fun isDigitalTestMaterial(
     if (actionName.contains("изучить")) return false
 
     if (!isHomeworkMaterial) return false
-    if (mode == "learn") return false
     if (mode == "execute") return true
 
-    return title.contains("тест") ||
+    val hasActionOrTestHint = title.contains("тест") ||
+        typeName.contains("тест") ||
+        typeName.contains("цифровой учитель") ||
         actionName.contains("пройти") ||
         actionName.contains("выполнить")
+    if (hasActionOrTestHint) return true
+
+    if (mode == "learn") return false
+    return false
 }
 
 internal fun parseHomeworkMaterialsAmount(
