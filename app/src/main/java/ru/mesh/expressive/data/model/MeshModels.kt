@@ -1165,7 +1165,7 @@ data class AttendanceDayRecord(
     val dayOfWeek: String = "",
     val isToday: Boolean = false,
     val isFuture: Boolean = false,
-    val visit: SchoolVisitRecord? = null,
+    val visits: List<SchoolVisitRecord> = emptyList(),
     val missedLessons: List<MissedLessonItem> = emptyList(),
     val plannedAbsence: PlannedAbsenceItem? = null,
     val hasIllness: Boolean = false,

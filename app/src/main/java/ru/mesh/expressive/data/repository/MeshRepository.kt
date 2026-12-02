@@ -22,6 +22,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.data.remote.*
+import ru.mesh.expressive.util.groupVisitsByDate
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -6384,12 +6385,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         val yesterdayCal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
         val yesterdayStr = sdf.format(yesterdayCal.time)
 
-        val visitsByDate = mutableMapOf<String, SchoolVisitRecord>()
-        visits.forEach { v ->
-            if (v.rawDate.isNotBlank()) {
-                visitsByDate[v.rawDate] = v
-            }
-        }
+        val visitsByDate = groupVisitsByDate(visits)
 
         val attDays = attDto?.attendance.orEmpty()
         val attByDate = mutableMapOf<String, AttendanceDayItemDTO>()
@@ -6453,7 +6449,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         // Merged Days Timeline
         val allDates = (visitsByDate.keys + attByDate.keys).distinct().sortedDescending()
         val timelineDays = allDates.map { dStr ->
-            val visit = visitsByDate[dStr]
+            val dayVisits = visitsByDate[dStr].orEmpty()
             val attDay = attByDate[dStr]
             val isToday = (dStr == todayStr)
             val isYesterday = (dStr == yesterdayStr)
@@ -6492,7 +6488,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 dayOfWeek = dow,
                 isToday = isToday,
                 isFuture = isFuture,
-                visit = visit,
+                visits = dayVisits,
                 missedLessons = missed,
                 plannedAbsence = plan,
                 hasIllness = hasIll,
