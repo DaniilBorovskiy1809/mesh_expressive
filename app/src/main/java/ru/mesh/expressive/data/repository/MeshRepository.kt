@@ -1474,6 +1474,69 @@ class MeshRepository(val sessionManager: SessionManager) {
         }
     }
 
+    /**
+     * Дополняет школьное EventCalendar-расписание ФИО учителя, заменой и
+     * отменой из web-расписания (`api/family/web/v1/schedule`).
+     *
+     * EventCalendar не отдаёт `teacher`, а web-расписание отдаёт —
+     * склеиваем по `schedule_item_id` (он же `LessonScheduleItem.id`).
+     */
+    private suspend fun enrichSchoolScheduleFromWeb(
+        eventMap: Map<String, List<LessonScheduleItem>>,
+        studentId: Long,
+        profileId: Long,
+        rawToken: String,
+        bearerToken: String
+    ): Map<String, List<LessonScheduleItem>> = coroutineScope {
+        val dates = eventMap.keys.filter { it.isNotBlank() }
+        if (dates.isEmpty() || studentId <= 0L) return@coroutineScope eventMap
+
+        val webLessons = mutableMapOf<String, WebScheduleLesson>()
+        val responses = dates.map { date ->
+            async {
+                runCatching {
+                    MeshNetworkClient.familyWebApi.getSchedule(
+                        token = rawToken,
+                        profileId = profileId,
+                        studentId = studentId,
+                        date = date,
+                        bearerToken = bearerToken
+                    )
+                }.getOrNull()
+            }
+        }.awaitAll()
+
+        responses.forEach { resp ->
+            if (resp != null && resp.isSuccessful) {
+                resp.body()?.activities.orEmpty().forEach { activity ->
+                    val lesson = activity.lesson ?: return@forEach
+                    val id = lesson.scheduleItemId?.toString() ?: return@forEach
+                    webLessons[id] = lesson
+                }
+            }
+        }
+        if (webLessons.isEmpty()) return@coroutineScope eventMap
+
+        eventMap.mapValues { (_, lessons) ->
+            lessons.map { item ->
+                val web = webLessons[item.id] ?: return@map item
+                val teacher = formatTeacherFio(web.teacher)
+                item.copy(
+                    teacherName = teacher.takeIf { it.isNotBlank() } ?: item.teacherName,
+                    isReplaced = item.isReplaced || web.replaced == true,
+                    isCanceled = item.isCanceled || web.isCancelled == true
+                )
+            }
+        }
+    }
+
+    private fun formatTeacherFio(teacher: TeacherResponseDTO?): String {
+        if (teacher == null) return ""
+        val first = teacher.firstName?.firstOrNull()?.let { "$it." } ?: ""
+        val middle = teacher.middleName?.firstOrNull()?.let { "$it." } ?: ""
+        return "${teacher.lastName ?: ""} $first$middle".trim()
+    }
+
     private fun mergeScheduleWeekAndCache(
         eventMap: Map<String, List<LessonScheduleItem>>,
         todayStr: String,
@@ -2452,11 +2515,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                         }
 
                         val teacherObj = ev.teacher ?: ev.author
-                        val teacherFormatted = if (teacherObj != null) {
-                            val f = teacherObj.firstName?.firstOrNull()?.let { "$it." } ?: ""
-                            val m = teacherObj.middleName?.firstOrNull()?.let { "$it." } ?: ""
-                            "${teacherObj.lastName ?: ""} $f$m".trim()
-                        } else "Учитель"
+                        val teacherFormatted = formatTeacherFio(teacherObj).ifBlank { "Учитель" }
 
                         val hwDesc = ev.homework?.descriptions?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct()?.joinToString("; ")?.ifBlank { null }
                         val mappedMarks = mapEventMarks(ev, dateKey)
@@ -2530,7 +2589,15 @@ class MeshRepository(val sessionManager: SessionManager) {
                     }
 
                     if (eventMap.isNotEmpty()) {
-                        mergeScheduleWeekAndCache(eventMap, todayStr, tomorrowStr)
+                        val (rawToken, bearerToken) = currentRawAndBearer()
+                        val enriched = enrichSchoolScheduleFromWeb(
+                            eventMap = eventMap,
+                            studentId = dynamicStudentId,
+                            profileId = dynamicProfileId,
+                            rawToken = rawToken,
+                            bearerToken = bearerToken
+                        )
+                        mergeScheduleWeekAndCache(enriched, todayStr, tomorrowStr)
                     }
                 }
             }

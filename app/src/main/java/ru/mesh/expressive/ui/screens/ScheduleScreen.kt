@@ -717,6 +717,8 @@ fun DetailedLessonCard(
     val isControlWork = lesson.isControlWork ||
         lesson.lessonFormName?.contains("Контрольн", ignoreCase = true) == true
     val isReplacedTeacher = lesson.isReplaced && !lesson.isCanceled
+    val isCanceled = lesson.isCanceled
+    val displayTeacher = lesson.teacherName.takeIf { it.isNotBlank() && it != "Учитель" }
     val isDark = isSystemInDarkTheme()
     val replaceOrange = if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100)
     if (isCompact) {
@@ -898,6 +900,31 @@ fun DetailedLessonCard(
                                     )
                                 }
                             }
+                            if (isCanceled) {
+                                Surface(
+                                    shape = PillShape,
+                                    color = MaterialTheme.colorScheme.errorContainer
+                                ) {
+                                    Text(
+                                        text = "Отменено",
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!displayTeacher.isNullOrBlank()) {
+                            Text(
+                                text = displayTeacher,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -1109,6 +1136,44 @@ fun DetailedLessonCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 9.sp,
                                 color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                    }
+                }
+
+                if (!displayTeacher.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = displayTeacher,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (isCanceled) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = PillShape,
+                        color = MaterialTheme.colorScheme.errorContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Cancel,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Отменено",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
                             )
                         }
                     }
