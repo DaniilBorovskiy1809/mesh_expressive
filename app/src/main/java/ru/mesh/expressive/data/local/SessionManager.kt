@@ -731,6 +731,10 @@ class SessionManager(context: Context) {
         get() = getJson("cached_periods_schedules")
         set(value) = saveJson("cached_periods_schedules", value)
 
+    var cachedSoftSkillsPeriods: SoftSkillsPeriodsCache?
+        get() = getJson("cached_soft_skills_periods")
+        set(value) = saveJson("cached_soft_skills_periods", value)
+
     var cachedCorePeriods: List<CorePeriodItemDTO>?
         get() = getJson("cached_core_periods")
         set(value) = saveJson("cached_core_periods", value)

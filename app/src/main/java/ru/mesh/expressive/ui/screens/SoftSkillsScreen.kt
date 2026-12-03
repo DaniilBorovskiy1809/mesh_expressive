@@ -411,7 +411,7 @@ private fun SoftSkillsHeroCard(
                             if (selectedTeacher != null) {
                                 append("Фильтр: ${selectedTeacher.teacherFio}")
                             } else {
-                                append("Оценили учителей: ${state.teachers.size}")
+                                append("Оценили учителей: ${state.teachers.count { it.answeredCount > 0 }}")
                             }
                             if (studentAvg != null) {
                                 append(" • Моя: ${studentAvg.roundToInt()}%")
@@ -649,7 +649,9 @@ private fun TeacherDeanonSection(
                 items(teachers, key = { it.staffId }) { teacher ->
                     val isSelected = selectedStaffId == teacher.staffId
                     val isDark = isSystemInDarkTheme()
-                    val scoreColor = semanticScoreColor(teacher.averageWeight.roundToInt(), isDark)
+                    val scoreColor = teacher.averageWeight
+                        ?.let { semanticScoreColor(it.roundToInt(), isDark) }
+                        ?: MaterialTheme.colorScheme.outline
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -672,7 +674,7 @@ private fun TeacherDeanonSection(
                                     color = scoreColor.copy(alpha = 0.16f)
                                 ) {
                                     Text(
-                                        text = "${teacher.averageWeight.roundToInt()}%",
+                                        text = teacher.averageWeight?.let { "${it.roundToInt()}%" } ?: "Нет оценок",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = scoreColor,
@@ -979,7 +981,7 @@ private fun SelfEvaluationModalSheet(
     val selectedMap = remember(state.selectedPeriodId) {
         mutableStateMapOf<Long, Long>().apply {
             allQuestions.forEach { q ->
-                val initial = q.studentAnswerId ?: options.firstOrNull()?.answerId
+                val initial = q.studentAnswerId?.takeIf { it > 0L }
                 if (initial != null) put(q.questionId, initial)
             }
         }
@@ -1067,8 +1069,10 @@ private fun SelfEvaluationModalSheet(
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium
                                 )
-                                val currentAnsId = selectedMap[q.questionId] ?: options.first().answerId
-                                val currentOpt = options.firstOrNull { it.answerId == currentAnsId } ?: options.first()
+                                val currentAnsId = selectedMap[q.questionId]
+                                val currentOpt = currentAnsId?.let { id ->
+                                    options.firstOrNull { it.answerId == id }
+                                }
                                 M3ConnectedButtonGroup(
                                     items = options,
                                     selectedItem = currentOpt,
@@ -1078,7 +1082,7 @@ private fun SelfEvaluationModalSheet(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Text(
-                                    text = currentOpt.answer.orEmpty(),
+                                    text = currentOpt?.answer.orEmpty().ifBlank { "Не заполнено" },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
