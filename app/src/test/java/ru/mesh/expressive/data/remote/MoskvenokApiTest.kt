@@ -1,5 +1,6 @@
 package ru.mesh.expressive.data.remote
 
+import com.google.gson.Gson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -78,5 +79,34 @@ class MoskvenokApiTest {
         assertEquals(5_000L, MoskvenokApi.refreshDelayMs(-3))
         // Не даём серверу подвесить обновление на минуты.
         assertEquals(30_000L, MoskvenokApi.refreshDelayMs(600))
+    }
+
+    @Test
+    fun `session refresh response reads docs availability`() {
+        val parsed = Gson().fromJson(
+            """{"favs":2,"docs":2,"doc_usersettings_empty":"false"}""",
+            MoskvenokSessionRefreshResponse::class.java
+        )
+
+        assertEquals(2, parsed.docs)
+        assertEquals(2, parsed.favs)
+        assertEquals("false", parsed.docUsersettingsEmpty)
+        assertFalse(MoskvenokApi.isProcessing(parsed))
+    }
+
+    @Test
+    fun `session refresh can still report processing`() {
+        assertTrue(MoskvenokApi.isProcessing(MoskvenokSessionRefreshResponse(refresh = 1)))
+        assertFalse(MoskvenokApi.isProcessing(MoskvenokSessionRefreshResponse(refresh = 0)))
+        val empty: MoskvenokSessionRefreshResponse? = null
+        assertFalse(MoskvenokApi.isProcessing(empty))
+    }
+
+    @Test
+    fun `session refresh request keeps the android platform`() {
+        assertEquals(
+            """{"platform":"android"}""",
+            Gson().toJson(MoskvenokSessionRefreshRequest())
+        )
     }
 }
