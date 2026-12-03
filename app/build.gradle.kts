@@ -20,6 +20,9 @@ android {
 
     defaultConfig {
         applicationId = "ru.mesh.expressive"
+        // Fork-сборка (ветка ci): отдельный applicationId, чтобы ставилась рядом
+        // с официальной. В PR-ветке этой строки нет — там обычный пакет.
+        applicationIdSuffix = ".fork"
         minSdk = 26
         targetSdk = 34
         versionCode = 41
