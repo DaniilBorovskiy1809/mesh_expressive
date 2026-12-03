@@ -55,4 +55,28 @@ class MoskvenokApiTest {
         assertTrue(MoskvenokApi.canMergeSettings(MoskvenokSettings(profile = emptyList())))
         assertTrue(MoskvenokApi.canMergeSettings(MoskvenokSettings(favorites = emptyList())))
     }
+
+    @Test
+    fun `refresh without message still means documents are processing`() {
+        // Официальное приложение считает обработкой HTTP 202 / refresh, а message
+        // может отсутствовать. Раньше мы требовали message != null и показывали
+        // «сервис не включён» вместо экрана обработки.
+        assertTrue(MoskvenokApi.isProcessing(MoskvenokObjectsResponse(refresh = 1)))
+        assertTrue(MoskvenokApi.isProcessing(MoskvenokDocumentResponse(refresh = 5)))
+        assertFalse(MoskvenokApi.isProcessing(MoskvenokObjectsResponse(refresh = 0)))
+        assertFalse(MoskvenokApi.isProcessing(MoskvenokDocumentResponse(refresh = 0)))
+        assertFalse(MoskvenokApi.isProcessing(MoskvenokObjectsResponse()))
+    }
+
+    @Test
+    fun `server refresh is used as the retry pause in seconds`() {
+        assertEquals(1_000L, MoskvenokApi.refreshDelayMs(1))
+        assertEquals(7_000L, MoskvenokApi.refreshDelayMs(7))
+        // Без refresh официальное приложение ждёт 5 секунд.
+        assertEquals(5_000L, MoskvenokApi.refreshDelayMs(null))
+        assertEquals(5_000L, MoskvenokApi.refreshDelayMs(0))
+        assertEquals(5_000L, MoskvenokApi.refreshDelayMs(-3))
+        // Не даём серверу подвесить обновление на минуты.
+        assertEquals(30_000L, MoskvenokApi.refreshDelayMs(600))
+    }
 }

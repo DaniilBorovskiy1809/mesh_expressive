@@ -83,6 +83,9 @@ object MoskvenokApi {
     const val MOSKVENOK_DOC_ID = 22
     private const val PLATFORM = "android"
     private const val CALLBACK_MARK = "/api/v1/edm/auth/login_callback/"
+    private const val MIN_REFRESH_SECONDS = 1
+    private const val MAX_REFRESH_SECONDS = 30
+    private const val DEFAULT_REFRESH_SECONDS = 5
 
     private const val API_UA = "mosdoc/2.17.0-store.3005 (Android; ONEPLUS CPH2719; 16)"
     private const val OAUTH_UA =
@@ -157,10 +160,25 @@ object MoskvenokApi {
         }
 
     fun isProcessing(response: MoskvenokObjectsResponse?): Boolean =
-        response?.refresh?.let { it != 0 } == true && response.message != null
+        response?.refresh?.let { it > 0 } == true
 
     fun isProcessing(response: MoskvenokDocumentResponse?): Boolean =
-        response?.refresh?.let { it != 0 } == true && response.message != null
+        response?.refresh?.let { it > 0 } == true
+
+    /**
+     * Официальное приложение (ru.mos.myid) при HTTP 202 / `refresh` показывает
+     * экран «Идёт обработка документов» и повторяет запрос через `refresh` секунд.
+     *
+     * `refresh` — это пауза в секундах, а не флаг: сервер присылает `1`, `5` и т.п.
+     * Значение ограничиваем, чтобы не зависнуть на минуты и не спамить сервер.
+     */
+    fun refreshDelayMs(refresh: Int?): Long {
+        val seconds = refresh
+            ?.takeIf { it > 0 }
+            ?.coerceIn(MIN_REFRESH_SECONDS, MAX_REFRESH_SECONDS)
+            ?: DEFAULT_REFRESH_SECONDS
+        return seconds * 1_000L
+    }
 
     fun barcodePayload(document: MoskvenokDocumentResponse?): String? =
         document?.barcodePayload
