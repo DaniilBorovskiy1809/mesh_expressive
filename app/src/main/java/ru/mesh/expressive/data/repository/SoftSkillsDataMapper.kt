@@ -9,6 +9,15 @@ internal object SoftSkillsDataMapper {
 
     private val gson = Gson()
 
+    /**
+     * В ответах МЭШ неотвеченный вопрос может приходить с answer_id=0 и
+     * answer_weight=0. Это «нет оценки», а не оценка в 0%: такой ответ нельзя
+     * подмешивать в средние. Вес 0 — валидный ответ («Мне сложно так делать»),
+     * поэтому ориентируемся на answer_id/текст, а не на вес.
+     */
+    fun isAnswered(item: SoftSkillsResultItemDTO?): Boolean =
+        item != null && (item.answerId > 0L || !item.answer.isNullOrBlank())
+
     fun parseAcademicYears(root: JsonElement?): List<SoftSkillsAcademicYear> {
         if (root == null || root.isJsonNull) return emptyList()
         val arrayEl = when {
@@ -142,10 +151,12 @@ internal object SoftSkillsDataMapper {
                             questionNumber = q.questionNumber,
                             questionText = q.question.orEmpty()
                         )
-                        acc.studentRecordId = q.id
-                        acc.studentAnswerId = q.answerId
-                        acc.studentAnswerText = q.answer
-                        acc.studentWeight = q.answerWeight
+                        if (isAnswered(q)) {
+                            acc.studentRecordId = q.id
+                            acc.studentAnswerId = q.answerId
+                            acc.studentAnswerText = q.answer
+                            acc.studentWeight = q.answerWeight
+                        }
                     }
             }
 
@@ -168,19 +179,21 @@ internal object SoftSkillsDataMapper {
                                 questionNumber = q.questionNumber,
                                 questionText = q.question.orEmpty()
                             )
-                            acc.teacherEntries.add(
-                                SoftSkillsTeacherAnswerEntry(
-                                    staffId = teacher.staffId,
-                                    organizationId = teacher.organizationId,
-                                    surveyId = teacher.surveyId,
-                                    teacherFio = teacher.teacherFio,
-                                    subjectsLabel = teacher.subjectsLabel,
-                                    answerRecordId = q.id,
-                                    answerId = q.answerId,
-                                    answerText = q.answer.orEmpty(),
-                                    answerWeight = q.answerWeight
+                            if (isAnswered(q)) {
+                                acc.teacherEntries.add(
+                                    SoftSkillsTeacherAnswerEntry(
+                                        staffId = teacher.staffId,
+                                        organizationId = teacher.organizationId,
+                                        surveyId = teacher.surveyId,
+                                        teacherFio = teacher.teacherFio,
+                                        subjectsLabel = teacher.subjectsLabel,
+                                        answerRecordId = q.id,
+                                        answerId = q.answerId,
+                                        answerText = q.answer.orEmpty(),
+                                        answerWeight = q.answerWeight
+                                    )
                                 )
-                            )
+                            }
                         }
                 }
         }

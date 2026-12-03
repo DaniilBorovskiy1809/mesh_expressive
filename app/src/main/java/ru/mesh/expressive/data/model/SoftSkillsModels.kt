@@ -151,6 +151,13 @@ data class SoftSkillsPeriod(
     val endDate: String
 )
 
+data class SoftSkillsPeriodsCache(
+    val studentPersonId: String,
+    val academicYearId: Long?,
+    val academicYearName: String,
+    val periods: List<SoftSkillsPeriod>
+)
+
 data class SoftSkillsSubject(
     val subjectId: Long,
     val subjectName: String
@@ -163,7 +170,7 @@ data class SoftSkillsTeacherInfo(
     val subjects: List<SoftSkillsSubject>,
     val surveyId: Long? = null,
     val results: List<SoftSkillsGroupResultDTO> = emptyList(),
-    val averageWeight: Double = 0.0,
+    val averageWeight: Double? = null,
     val answeredCount: Int = 0,
     val error: String? = null
 ) {
