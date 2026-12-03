@@ -14,6 +14,22 @@ val keystoreProperties = Properties().apply {
 val releaseStoreFile = keystoreProperties.getProperty("storeFile")?.let { rootProject.file(it) }
 val hasReleaseKeystore = releaseStoreFile?.exists() == true
 
+// Номер сборки передаётся только fork-workflow (ветка ci). В PR-ветках
+// свойства нет, поэтому там остаются обычные versionCode/versionName.
+val ciBuildNumber = providers.gradleProperty("ciBuildNumber").orNull?.toIntOrNull()
+
+// Постоянный ключ форка: workflow кладёт его во временный файл и передаёт путь
+// через env. Без него используется обычная debug-подпись.
+val forkKeystorePath = System.getenv("FORK_KEYSTORE_FILE")
+val forkKeystoreFile = forkKeystorePath?.takeIf { it.isNotBlank() }?.let { file(it) }
+val forkStorePassword = System.getenv("FORK_KEYSTORE_PASSWORD")
+val forkKeyAlias = System.getenv("FORK_KEY_ALIAS")
+val forkKeyPassword = System.getenv("FORK_KEY_PASSWORD")
+val hasForkKeystore = forkKeystoreFile?.exists() == true &&
+    !forkStorePassword.isNullOrBlank() &&
+    !forkKeyAlias.isNullOrBlank() &&
+    !forkKeyPassword.isNullOrBlank()
+
 android {
     namespace = "ru.mesh.expressive"
     compileSdk = 34
@@ -25,8 +41,10 @@ android {
         applicationIdSuffix = ".fork"
         minSdk = 26
         targetSdk = 34
-        versionCode = 42
-        versionName = "2.9.6"
+        versionCode = 41
+        // В форке версия получает суффикс номера сборки (2.9.6-123).
+        // versionCode не трогаем, чтобы не было произвольных чисел.
+        versionName = ciBuildNumber?.let { "2.9.6-$it" } ?: "2.9.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -43,15 +61,30 @@ android {
                 keyPassword = keystoreProperties.getProperty("keyPassword")
             }
         }
+        if (hasForkKeystore) {
+            create("fork") {
+                storeFile = forkKeystoreFile
+                storePassword = forkStorePassword
+                keyAlias = forkKeyAlias
+                keyPassword = forkKeyPassword
+            }
+        }
     }
 
     buildTypes {
-        release {
-            isMinifyEnabled = false
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
+        debug {
+            signingConfig = if (hasForkKeystore) {
+                signingConfigs.getByName("fork")
             } else {
                 signingConfigs.getByName("debug")
+            }
+        }
+        release {
+            isMinifyEnabled = false
+            signingConfig = when {
+                hasForkKeystore -> signingConfigs.getByName("fork")
+                hasReleaseKeystore -> signingConfigs.getByName("release")
+                else -> signingConfigs.getByName("debug")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
