@@ -12,6 +12,7 @@ import ru.mesh.expressive.data.remote.MeshNetworkClient
 import ru.mesh.expressive.data.remote.MoskvenokApi
 import ru.mesh.expressive.data.remote.MoskvenokDocumentResponse
 import ru.mesh.expressive.data.remote.MoskvenokObjectsResponse
+import ru.mesh.expressive.data.remote.MoskvenokSessionRefreshRequest
 import ru.mesh.expressive.data.remote.MoskvenokSettings
 
 data class MoskvenokSnapshot(
@@ -55,6 +56,15 @@ class MoskvenokRepository(
     private val api by lazy {
         MoskvenokApi.service(MeshNetworkClient.noRedirectOkHttpClient)
     }
+
+    /**
+     * Сессия, для которой уже выполнен POST /settings/refresh.
+     *
+     * Официальное приложение делает этот запрос при каждом старте. Повторять
+     * его на каждый polling-запрос не нужно, но после смены сессии — обязательно.
+     */
+    @Volatile
+    private var activatedSession: String? = null
 
     private val deviceId: String by lazy {
         runCatching {
@@ -182,12 +192,38 @@ class MoskvenokRepository(
     private suspend fun <T> withSessionRetry(block: suspend (String) -> T): T {
         val firstSession = ensureSession()
         return try {
+            ensureSessionActivated(firstSession)
             block(firstSession)
         } catch (error: MoskvenokException) {
             if (!error.requiresRelogin) throw error
             sessionManager.mosIdSession = null
-            block(ensureSession(forceNew = true))
+            activatedSession = null
+            val newSession = ensureSession(forceNew = true)
+            ensureSessionActivated(newSession)
+            block(newSession)
         }
+    }
+
+    /**
+     * Повторяет шаг первого входа официального My ID: POST /settings/refresh.
+     *
+     * Для нового устройства сервер до этого запроса отвечает на /objects
+     * HTTP 202 с `refresh`, поэтому «Москвёнок» бесконечно показывает обработку.
+     * После refresh документы становятся доступны без установки My ID.
+     */
+    private suspend fun ensureSessionActivated(session: String) {
+        if (activatedSession == session) return
+        val response = api.refreshSession(
+            MoskvenokApi.headers(session, deviceId),
+            MoskvenokSessionRefreshRequest()
+        )
+        ensureAuthorized(response.code())
+        if (response.code() !in 200..399) {
+            throw MoskvenokException(
+                "Не удалось подготовить сервисы id.mos.ru (HTTP ${response.code()})."
+            )
+        }
+        activatedSession = session
     }
 
     private suspend fun ensureSession(forceNew: Boolean = false): String {

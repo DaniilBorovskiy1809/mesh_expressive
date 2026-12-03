@@ -20,6 +20,25 @@ data class MoskvenokSettings(
     @SerializedName("favorites") val favorites: List<Int>? = null
 )
 
+/**
+ * Тело POST /settings/refresh.
+ *
+ * Официальное приложение вызывает этот запрос сразу после входа. Для нового
+ * устройства именно он переводит сервер из состояния `202 refresh` в готовый
+ * список документов. Платформа в теле не обязательна, но повторяет запрос My ID.
+ */
+data class MoskvenokSessionRefreshRequest(
+    @SerializedName("platform") val platform: String = "android"
+)
+
+data class MoskvenokSessionRefreshResponse(
+    @SerializedName("docs") val docs: Int? = null,
+    @SerializedName("favs") val favs: Int? = null,
+    @SerializedName("doc_usersettings_empty") val docUsersettingsEmpty: String? = null,
+    @SerializedName("refresh") val refresh: Int? = null,
+    @SerializedName("message") val message: String? = null
+)
+
 data class MoskvenokObjectsResponse(
     @SerializedName("groups") val groups: List<MoskvenokGroup>? = null,
     @SerializedName("refresh") val refresh: Int? = null,
@@ -63,6 +82,12 @@ interface MoskvenokApiService {
 
     @GET("api/v3/edm/mp/settings/docs")
     suspend fun settings(@HeaderMap headers: Map<String, String>): Response<MoskvenokSettings>
+
+    @POST("api/v3/edm/mp/settings/refresh")
+    suspend fun refreshSession(
+        @HeaderMap headers: Map<String, String>,
+        @Body body: MoskvenokSessionRefreshRequest
+    ): Response<MoskvenokSessionRefreshResponse>
 
     @POST("api/v3/edm/mp/settings/docs")
     suspend fun saveSettings(
@@ -163,6 +188,9 @@ object MoskvenokApi {
         response?.refresh?.let { it > 0 } == true
 
     fun isProcessing(response: MoskvenokDocumentResponse?): Boolean =
+        response?.refresh?.let { it > 0 } == true
+
+    fun isProcessing(response: MoskvenokSessionRefreshResponse?): Boolean =
         response?.refresh?.let { it > 0 } == true
 
     /**
