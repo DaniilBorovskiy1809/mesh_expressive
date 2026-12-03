@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun <T> M3ConnectedButtonGroup(
     items: List<T>,
-    selectedItem: T,
+    selectedItem: T?,
     onItemSelected: (T) -> Unit,
     modifier: Modifier = Modifier,
     label: (T) -> String,

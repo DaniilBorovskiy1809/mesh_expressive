@@ -1679,7 +1679,8 @@ interface MeshSoftSkillsApi {
         @Header("profile-id") profileId: Long,
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",
         @Header("aid") aid: Long? = null,
-        @Query("student_person_id") studentPersonId: String
+        @Query("student_person_id") studentPersonId: String,
+        @Query("soft_skills_completed") softSkillsCompleted: Boolean = false
     ): Response<SoftSkillsPeriodsResponseDTO>
 
     @GET("teacherSubjects/forStudent")
