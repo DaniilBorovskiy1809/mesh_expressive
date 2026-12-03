@@ -70,13 +70,7 @@ class MoskvenokRepository(
 
     suspend fun load(forceRefresh: Boolean = false): MoskvenokSnapshot = withContext(Dispatchers.IO) {
         withSessionRetry { session ->
-            var objectsResult = fetchObjects(session, forceRefresh)
-            var attempts = 0
-            while (objectsResult.isProcessing() && attempts < OBJECT_POLL_ATTEMPTS) {
-                delay(POLL_DELAY_MS)
-                attempts++
-                objectsResult = fetchObjects(session, forceRefresh = false)
-            }
+            val objectsResult = fetchObjectsUntilReady(session, forceRefresh)
             if (objectsResult.isProcessing()) {
                 return@withSessionRetry MoskvenokSnapshot(processing = true)
             }
@@ -92,18 +86,7 @@ class MoskvenokRepository(
                 studentUuid = sessionManager.cachedProfile?.contingentGuid
             ) ?: return@withSessionRetry MoskvenokSnapshot(enabled = true)
 
-            var documentResult = fetchDocument(session, docId, forceRefresh)
-            attempts = 0
-            while (
-                (documentResult.isProcessing() || MoskvenokApi.barcodePayload(documentResult.body) == null) &&
-                attempts < DOCUMENT_POLL_ATTEMPTS
-            ) {
-                delay(POLL_DELAY_MS)
-                attempts++
-                val refresh = !documentResult.isProcessing()
-                documentResult = fetchDocument(session, docId, refresh)
-            }
-
+            val documentResult = fetchDocumentUntilReady(session, docId, forceRefresh)
             val document = documentResult.body
             if (documentResult.isProcessing()) {
                 return@withSessionRetry MoskvenokSnapshot(enabled = true, processing = true)
@@ -129,7 +112,7 @@ class MoskvenokRepository(
         }
 
         for (index in 0 until ENABLE_POLL_ATTEMPTS) {
-            if (index > 0) delay(POLL_DELAY_MS)
+            if (index > 0) delay(ENABLE_POLL_DELAY_MS)
             val snapshot = load(forceRefresh = index == 0)
             if (snapshot.enabled || snapshot.processing) return@withContext snapshot
         }
@@ -145,6 +128,56 @@ class MoskvenokRepository(
             barcodePayload = MoskvenokApi.barcodePayload(document),
             validTimeMs = MoskvenokApi.validTimeMs(document)
         )
+
+    /**
+     * Повторяет запрос, пока сервер отвечает HTTP 202 / `refresh > 0`.
+     *
+     * В официальном приложении `refresh` — это пауза в секундах перед следующей
+     * попыткой, а не число попыток. Ждём до [MAX_PROCESSING_WAIT_MS], после чего
+     * отдаём `processing = true`: UI покажет экран обработки с ручным обновлением.
+     */
+    private suspend fun fetchObjectsUntilReady(
+        session: String,
+        forceRefresh: Boolean
+    ): ApiResult<MoskvenokObjectsResponse> {
+        var result = fetchObjects(session, forceRefresh)
+        var waited = 0L
+        while (result.isProcessing() && waited < MAX_PROCESSING_WAIT_MS) {
+            val pause = pauseFor(result.body?.refresh, waited)
+            delay(pause)
+            waited += pause
+            result = fetchObjects(session, forceRefresh = false)
+        }
+        return result
+    }
+
+    private suspend fun fetchDocumentUntilReady(
+        session: String,
+        docId: String,
+        forceRefresh: Boolean
+    ): ApiResult<MoskvenokDocumentResponse> {
+        var result = fetchDocument(session, docId, forceRefresh)
+        var waited = 0L
+        var emptyAttempts = 0
+        while (waited < MAX_PROCESSING_WAIT_MS) {
+            val processing = result.isProcessing()
+            if (!processing && MoskvenokApi.barcodePayload(result.body) != null) break
+            if (!processing) {
+                emptyAttempts++
+                if (emptyAttempts > EMPTY_DOCUMENT_POLL_ATTEMPTS) break
+            }
+            val pause = pauseFor(result.body?.refresh, waited)
+            delay(pause)
+            waited += pause
+            result = fetchDocument(session, docId, forceRefresh = false)
+        }
+        return result
+    }
+
+    private fun pauseFor(refresh: Int?, waitedMs: Long): Long =
+        MoskvenokApi.refreshDelayMs(refresh)
+            .coerceAtMost(MAX_PROCESSING_WAIT_MS - waitedMs)
+            .coerceAtLeast(1L)
 
     private suspend fun <T> withSessionRetry(block: suspend (String) -> T): T {
         val firstSession = ensureSession()
@@ -243,9 +276,13 @@ class MoskvenokRepository(
             MoskvenokApi.isProcessing(body as? MoskvenokDocumentResponse)
 
     private companion object {
-        const val POLL_DELAY_MS = 1_500L
-        const val OBJECT_POLL_ATTEMPTS = 8
-        const val DOCUMENT_POLL_ATTEMPTS = 8
+        /**
+         * Сколько максимум ждём, пока сервер закончит обработку документов.
+         * После этого отдаём processing = true и даём пользователю обновить вручную.
+         */
+        const val MAX_PROCESSING_WAIT_MS = 90_000L
+        const val EMPTY_DOCUMENT_POLL_ATTEMPTS = 4
         const val ENABLE_POLL_ATTEMPTS = 5
+        const val ENABLE_POLL_DELAY_MS = 3_000L
     }
 }
