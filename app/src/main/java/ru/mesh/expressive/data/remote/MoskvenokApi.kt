@@ -20,6 +20,25 @@ data class MoskvenokSettings(
     @SerializedName("favorites") val favorites: List<Int>? = null
 )
 
+/**
+ * Тело POST /settings/refresh.
+ *
+ * Официальное приложение вызывает этот запрос сразу после входа. Для нового
+ * устройства именно он переводит сервер из состояния `202 refresh` в готовый
+ * список документов. Платформа в теле не обязательна, но повторяет запрос My ID.
+ */
+data class MoskvenokSessionRefreshRequest(
+    @SerializedName("platform") val platform: String = "android"
+)
+
+data class MoskvenokSessionRefreshResponse(
+    @SerializedName("docs") val docs: Int? = null,
+    @SerializedName("favs") val favs: Int? = null,
+    @SerializedName("doc_usersettings_empty") val docUsersettingsEmpty: String? = null,
+    @SerializedName("refresh") val refresh: Int? = null,
+    @SerializedName("message") val message: String? = null
+)
+
 data class MoskvenokObjectsResponse(
     @SerializedName("groups") val groups: List<MoskvenokGroup>? = null,
     @SerializedName("refresh") val refresh: Int? = null,
@@ -64,6 +83,12 @@ interface MoskvenokApiService {
     @GET("api/v3/edm/mp/settings/docs")
     suspend fun settings(@HeaderMap headers: Map<String, String>): Response<MoskvenokSettings>
 
+    @POST("api/v3/edm/mp/settings/refresh")
+    suspend fun refreshSession(
+        @HeaderMap headers: Map<String, String>,
+        @Body body: MoskvenokSessionRefreshRequest
+    ): Response<MoskvenokSessionRefreshResponse>
+
     @POST("api/v3/edm/mp/settings/docs")
     suspend fun saveSettings(
         @HeaderMap headers: Map<String, String>,
@@ -83,6 +108,9 @@ object MoskvenokApi {
     const val MOSKVENOK_DOC_ID = 22
     private const val PLATFORM = "android"
     private const val CALLBACK_MARK = "/api/v1/edm/auth/login_callback/"
+    private const val MIN_REFRESH_SECONDS = 1
+    private const val MAX_REFRESH_SECONDS = 30
+    private const val DEFAULT_REFRESH_SECONDS = 5
 
     private const val API_UA = "mosdoc/2.17.0-store.3005 (Android; ONEPLUS CPH2719; 16)"
     private const val OAUTH_UA =
@@ -157,10 +185,28 @@ object MoskvenokApi {
         }
 
     fun isProcessing(response: MoskvenokObjectsResponse?): Boolean =
-        response?.refresh?.let { it != 0 } == true && response.message != null
+        response?.refresh?.let { it > 0 } == true
 
     fun isProcessing(response: MoskvenokDocumentResponse?): Boolean =
-        response?.refresh?.let { it != 0 } == true && response.message != null
+        response?.refresh?.let { it > 0 } == true
+
+    fun isProcessing(response: MoskvenokSessionRefreshResponse?): Boolean =
+        response?.refresh?.let { it > 0 } == true
+
+    /**
+     * Официальное приложение (ru.mos.myid) при HTTP 202 / `refresh` показывает
+     * экран «Идёт обработка документов» и повторяет запрос через `refresh` секунд.
+     *
+     * `refresh` — это пауза в секундах, а не флаг: сервер присылает `1`, `5` и т.п.
+     * Значение ограничиваем, чтобы не зависнуть на минуты и не спамить сервер.
+     */
+    fun refreshDelayMs(refresh: Int?): Long {
+        val seconds = refresh
+            ?.takeIf { it > 0 }
+            ?.coerceIn(MIN_REFRESH_SECONDS, MAX_REFRESH_SECONDS)
+            ?: DEFAULT_REFRESH_SECONDS
+        return seconds * 1_000L
+    }
 
     fun barcodePayload(document: MoskvenokDocumentResponse?): String? =
         document?.barcodePayload

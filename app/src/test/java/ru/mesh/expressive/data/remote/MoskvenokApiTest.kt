@@ -1,5 +1,6 @@
 package ru.mesh.expressive.data.remote
 
+import com.google.gson.Gson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,5 +55,58 @@ class MoskvenokApiTest {
         assertFalse(MoskvenokApi.canMergeSettings(MoskvenokSettings()))
         assertTrue(MoskvenokApi.canMergeSettings(MoskvenokSettings(profile = emptyList())))
         assertTrue(MoskvenokApi.canMergeSettings(MoskvenokSettings(favorites = emptyList())))
+    }
+
+    @Test
+    fun `refresh without message still means documents are processing`() {
+        // Официальное приложение считает обработкой HTTP 202 / refresh, а message
+        // может отсутствовать. Раньше мы требовали message != null и показывали
+        // «сервис не включён» вместо экрана обработки.
+        assertTrue(MoskvenokApi.isProcessing(MoskvenokObjectsResponse(refresh = 1)))
+        assertTrue(MoskvenokApi.isProcessing(MoskvenokDocumentResponse(refresh = 5)))
+        assertFalse(MoskvenokApi.isProcessing(MoskvenokObjectsResponse(refresh = 0)))
+        assertFalse(MoskvenokApi.isProcessing(MoskvenokDocumentResponse(refresh = 0)))
+        assertFalse(MoskvenokApi.isProcessing(MoskvenokObjectsResponse()))
+    }
+
+    @Test
+    fun `server refresh is used as the retry pause in seconds`() {
+        assertEquals(1_000L, MoskvenokApi.refreshDelayMs(1))
+        assertEquals(7_000L, MoskvenokApi.refreshDelayMs(7))
+        // Без refresh официальное приложение ждёт 5 секунд.
+        assertEquals(5_000L, MoskvenokApi.refreshDelayMs(null))
+        assertEquals(5_000L, MoskvenokApi.refreshDelayMs(0))
+        assertEquals(5_000L, MoskvenokApi.refreshDelayMs(-3))
+        // Не даём серверу подвесить обновление на минуты.
+        assertEquals(30_000L, MoskvenokApi.refreshDelayMs(600))
+    }
+
+    @Test
+    fun `session refresh response reads docs availability`() {
+        val parsed = Gson().fromJson(
+            """{"favs":2,"docs":2,"doc_usersettings_empty":"false"}""",
+            MoskvenokSessionRefreshResponse::class.java
+        )
+
+        assertEquals(2, parsed.docs)
+        assertEquals(2, parsed.favs)
+        assertEquals("false", parsed.docUsersettingsEmpty)
+        assertFalse(MoskvenokApi.isProcessing(parsed))
+    }
+
+    @Test
+    fun `session refresh can still report processing`() {
+        assertTrue(MoskvenokApi.isProcessing(MoskvenokSessionRefreshResponse(refresh = 1)))
+        assertFalse(MoskvenokApi.isProcessing(MoskvenokSessionRefreshResponse(refresh = 0)))
+        val empty: MoskvenokSessionRefreshResponse? = null
+        assertFalse(MoskvenokApi.isProcessing(empty))
+    }
+
+    @Test
+    fun `session refresh request keeps the android platform`() {
+        assertEquals(
+            """{"platform":"android"}""",
+            Gson().toJson(MoskvenokSessionRefreshRequest())
+        )
     }
 }

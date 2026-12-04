@@ -19,11 +19,13 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import ru.mesh.expressive.core.SoftSkillsPeriods
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.data.remote.*
 import ru.mesh.expressive.util.groupVisitsByDate
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
 
@@ -7812,52 +7814,87 @@ class MeshRepository(val sessionManager: SessionManager) {
                 ?: academicYears.firstOrNull { it.isCurrent }?.id
                 ?: academicYears.firstOrNull()?.id
 
-            // 2. Периоды SoftSkills
-            val periodsResp = runCatching {
-                MeshNetworkClient.softSkillsApi.getPeriods(
-                    token = bearer,
-                    profileId = profileId,
-                    aid = selectedAyId,
-                    studentPersonId = personGuid
-                )
-            }.getOrNull()
+            // 2. Периоды SoftSkills: кэш обновляем только при смене периода
+            val today = LocalDate.now()
+            val cachedPeriods = sessionManager.cachedSoftSkillsPeriods
+                ?.takeIf { it.studentPersonId == personGuid }
+                ?.takeIf { selectedAyId == null || it.academicYearId == null || it.academicYearId == selectedAyId }
 
-            if (periodsResp == null || !periodsResp.isSuccessful) {
-                val code = periodsResp?.code()
-                if (code == 401) notifyUnauthorized()
-                val errBody = runCatching { periodsResp?.errorBody()?.string()?.take(180) }.getOrNull()
-                _softSkillsState.value = _softSkillsState.value.copy(
-                    isLoading = false,
-                    academicYears = academicYears,
-                    selectedAcademicYearId = selectedAyId,
-                    error = "Не удалось загрузить периоды SoftSkills (HTTP ${code ?: "network"}${if (!errBody.isNullOrBlank()) ": $errBody" else ""})"
-                )
-                return@withContext
-            }
+            var periodsStudentId: String? = personGuid
+            var resolvedAyId: Long? = selectedAyId
+            var resolvedAyName: String = academicYears.firstOrNull { it.id == selectedAyId }?.name.orEmpty()
+            var periods: List<SoftSkillsPeriod> = emptyList()
 
-            val periodsDto = periodsResp.body()
-            val resolvedAyId = periodsDto?.academicYearId ?: selectedAyId
-            val resolvedAyName = periodsDto?.academicYearName
-                ?: academicYears.firstOrNull { it.id == resolvedAyId }?.name
-                ?: ""
+            val freshCache = cachedPeriods?.takeIf { SoftSkillsPeriods.isCacheFresh(it.periods, today) }
+            if (freshCache != null) {
+                periods = freshCache.periods
+                resolvedAyId = freshCache.academicYearId ?: selectedAyId
+                resolvedAyName = freshCache.academicYearName.ifBlank {
+                    academicYears.firstOrNull { it.id == resolvedAyId }?.name.orEmpty()
+                }
+                periodsStudentId = freshCache.studentPersonId
+            } else {
+                val periodsResp = runCatching {
+                    MeshNetworkClient.softSkillsApi.getPeriods(
+                        token = bearer,
+                        profileId = profileId,
+                        aid = selectedAyId,
+                        studentPersonId = personGuid
+                    )
+                }.getOrNull()
 
-            val periods = periodsDto?.periods.orEmpty().map { p ->
-                SoftSkillsPeriod(
-                    periodId = p.periodId,
-                    periodName = p.periodName?.takeIf { it.isNotBlank() } ?: "Период #${p.periodId}",
-                    existTeacherAnswer = p.existTeacherAnswer,
-                    existStudentAnswer = p.existStudentAnswer,
-                    isCurrent = p.isCurrent,
-                    beginDate = p.beginDate.orEmpty(),
-                    endDate = p.endDate.orEmpty()
-                )
+                if (periodsResp == null || !periodsResp.isSuccessful) {
+                    if (cachedPeriods != null) {
+                        periods = cachedPeriods.periods
+                        resolvedAyId = cachedPeriods.academicYearId ?: selectedAyId
+                        resolvedAyName = cachedPeriods.academicYearName.ifBlank {
+                            academicYears.firstOrNull { it.id == resolvedAyId }?.name.orEmpty()
+                        }
+                        periodsStudentId = cachedPeriods.studentPersonId
+                    } else {
+                        val code = periodsResp?.code()
+                        if (code == 401) notifyUnauthorized()
+                        val errBody = runCatching { periodsResp?.errorBody()?.string()?.take(180) }.getOrNull()
+                        _softSkillsState.value = _softSkillsState.value.copy(
+                            isLoading = false,
+                            academicYears = academicYears,
+                            selectedAcademicYearId = selectedAyId,
+                            error = "Не удалось загрузить периоды SoftSkills (HTTP ${code ?: "network"}${if (!errBody.isNullOrBlank()) ": $errBody" else ""})"
+                        )
+                        return@withContext
+                    }
+                } else {
+                    val periodsDto = periodsResp.body()
+                    resolvedAyId = periodsDto?.academicYearId ?: selectedAyId
+                    resolvedAyName = periodsDto?.academicYearName
+                        ?: academicYears.firstOrNull { it.id == resolvedAyId }?.name
+                        ?: ""
+                    periodsStudentId = periodsDto?.studentPersonId ?: personGuid
+                    periods = periodsDto?.periods.orEmpty().map { p ->
+                        SoftSkillsPeriod(
+                            periodId = p.periodId,
+                            periodName = p.periodName?.takeIf { it.isNotBlank() } ?: "Период #${p.periodId}",
+                            existTeacherAnswer = p.existTeacherAnswer,
+                            existStudentAnswer = p.existStudentAnswer,
+                            isCurrent = p.isCurrent,
+                            beginDate = p.beginDate.orEmpty(),
+                            endDate = p.endDate.orEmpty()
+                        )
+                    }
+                    if (periods.isNotEmpty()) {
+                        sessionManager.cachedSoftSkillsPeriods = SoftSkillsPeriodsCache(
+                            studentPersonId = periodsStudentId ?: personGuid,
+                            academicYearId = resolvedAyId,
+                            academicYearName = resolvedAyName,
+                            periods = periods
+                        )
+                    }
+                }
             }
 
             val targetPeriodId = requestedPeriodId?.takeIf { id -> periods.any { it.periodId == id } }
                 ?: prev.selectedPeriodId?.takeIf { id -> periods.any { it.periodId == id } }
-                ?: periods.firstOrNull { it.isCurrent }?.periodId
-                ?: periods.lastOrNull { it.existTeacherAnswer || it.existStudentAnswer }?.periodId
-                ?: periods.lastOrNull()?.periodId
+                ?: SoftSkillsPeriods.defaultPeriodId(periods, today)
 
             // 3. Параллельно: учителя + шаблон вопросов + анкета ученика
             coroutineScope {
@@ -7954,7 +7991,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                             val body = surveyResp?.takeIf { it.isSuccessful }?.body()
                             val results = body?.teacherResults.orEmpty()
                             val allQ = results.flatMap { it.questions.orEmpty() }
-                            val avgWeight = if (allQ.isNotEmpty()) allQ.map { it.answerWeight }.average() else 0.0
+                            val gradedQ = allQ.filter { SoftSkillsDataMapper.isGraded(it) }
+                            val avgWeight = gradedQ
+                                .takeIf { it.isNotEmpty() }
+                                ?.map { it.answerWeight }
+                                ?.average()
                             val err = if (surveyResp != null && !surveyResp.isSuccessful) {
                                 "HTTP ${surveyResp.code()}"
                             } else null
@@ -7972,7 +8013,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 surveyId = body?.surveyId,
                                 results = results,
                                 averageWeight = avgWeight,
-                                answeredCount = allQ.size,
+                                answeredCount = gradedQ.size,
                                 error = err
                             )
                         }
@@ -7989,7 +8030,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 _softSkillsState.value = _softSkillsState.value.copy(
                     isLoading = false,
                     error = null,
-                    studentPersonId = periodsDto?.studentPersonId ?: personGuid,
+                    studentPersonId = periodsStudentId ?: personGuid,
                     organizationId = studentDto?.organizationId ?: orgId,
                     parallel = classLevel,
                     academicYears = academicYears,

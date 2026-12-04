@@ -9,6 +9,18 @@ internal object SoftSkillsDataMapper {
 
     private val gson = Gson()
 
+    /**
+     * В анкете есть отдельный вариант «Затрудняюсь ответить»: сервер отдаёт его
+     * как answer_id=5, answer_weight=0 и текст «Пока оценки нет». Это не оценка
+     * в 0%, а отсутствие оценки, поэтому такие ответы нельзя подмешивать в
+     * средние. Реальные варианты имеют вес 25..100.
+     */
+    fun hasAnswer(item: SoftSkillsResultItemDTO?): Boolean =
+        item != null && (item.answerId > 0L || !item.answer.isNullOrBlank())
+
+    fun isGraded(item: SoftSkillsResultItemDTO?): Boolean =
+        item != null && hasAnswer(item) && item.answerWeight > 0
+
     fun parseAcademicYears(root: JsonElement?): List<SoftSkillsAcademicYear> {
         if (root == null || root.isJsonNull) return emptyList()
         val arrayEl = when {
@@ -142,10 +154,13 @@ internal object SoftSkillsDataMapper {
                             questionNumber = q.questionNumber,
                             questionText = q.question.orEmpty()
                         )
-                        acc.studentRecordId = q.id
-                        acc.studentAnswerId = q.answerId
-                        acc.studentAnswerText = q.answer
-                        acc.studentWeight = q.answerWeight
+                        if (hasAnswer(q)) {
+                            acc.studentRecordId = q.id
+                            acc.studentAnswerId = q.answerId
+                            acc.studentAnswerText = q.answer
+                            // «Затрудняюсь ответить» показываем, но в среднее не берём.
+                            acc.studentWeight = q.answerWeight.takeIf { it > 0 }
+                        }
                     }
             }
 
@@ -168,19 +183,21 @@ internal object SoftSkillsDataMapper {
                                 questionNumber = q.questionNumber,
                                 questionText = q.question.orEmpty()
                             )
-                            acc.teacherEntries.add(
-                                SoftSkillsTeacherAnswerEntry(
-                                    staffId = teacher.staffId,
-                                    organizationId = teacher.organizationId,
-                                    surveyId = teacher.surveyId,
-                                    teacherFio = teacher.teacherFio,
-                                    subjectsLabel = teacher.subjectsLabel,
-                                    answerRecordId = q.id,
-                                    answerId = q.answerId,
-                                    answerText = q.answer.orEmpty(),
-                                    answerWeight = q.answerWeight
+                            if (hasAnswer(q)) {
+                                acc.teacherEntries.add(
+                                    SoftSkillsTeacherAnswerEntry(
+                                        staffId = teacher.staffId,
+                                        organizationId = teacher.organizationId,
+                                        surveyId = teacher.surveyId,
+                                        teacherFio = teacher.teacherFio,
+                                        subjectsLabel = teacher.subjectsLabel,
+                                        answerRecordId = q.id,
+                                        answerId = q.answerId,
+                                        answerText = q.answer.orEmpty(),
+                                        answerWeight = q.answerWeight
+                                    )
                                 )
-                            )
+                            }
                         }
                 }
         }
@@ -213,16 +230,18 @@ internal object SoftSkillsDataMapper {
 
     fun buildDemoState(): SoftSkillsUiState {
         val answerOptions = listOf(
-            SoftSkillsAnswerOptionDTO(1L, "Мне сложно так делать", 0),
-            SoftSkillsAnswerOptionDTO(2L, "Я стараюсь так делать, но у меня редко получается", 25),
-            SoftSkillsAnswerOptionDTO(3L, "Часто мне это удается", 50),
-            SoftSkillsAnswerOptionDTO(4L, "Я всегда так делаю", 100)
+            SoftSkillsAnswerOptionDTO(1L, "Мне сложно так делать", 25),
+            SoftSkillsAnswerOptionDTO(2L, "Я стараюсь так делать, но у меня редко получается", 50),
+            SoftSkillsAnswerOptionDTO(3L, "Часто мне это удается", 75),
+            SoftSkillsAnswerOptionDTO(4L, "Я всегда так делаю", 100),
+            SoftSkillsAnswerOptionDTO(5L, "Затрудняюсь ответить", 0)
         )
         fun optText(w: Int): Pair<Long, String> = when (w) {
             100 -> 4L to "Я всегда так делаю"
-            50 -> 3L to "Часто мне это удается"
-            25 -> 2L to "Я стараюсь так делать, но у меня редко получается"
-            else -> 1L to "Мне сложно так делать"
+            75 -> 3L to "Часто мне это удается"
+            50 -> 2L to "Я стараюсь так делать, но у меня редко получается"
+            25 -> 1L to "Мне сложно так делать"
+            else -> 5L to "Затрудняюсь ответить"
         }
 
         val templateGroups = listOf(

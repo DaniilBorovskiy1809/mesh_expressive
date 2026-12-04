@@ -151,6 +151,13 @@ data class SoftSkillsPeriod(
     val endDate: String
 )
 
+data class SoftSkillsPeriodsCache(
+    val studentPersonId: String,
+    val academicYearId: Long?,
+    val academicYearName: String,
+    val periods: List<SoftSkillsPeriod>
+)
+
 data class SoftSkillsSubject(
     val subjectId: Long,
     val subjectName: String
@@ -163,7 +170,7 @@ data class SoftSkillsTeacherInfo(
     val subjects: List<SoftSkillsSubject>,
     val surveyId: Long? = null,
     val results: List<SoftSkillsGroupResultDTO> = emptyList(),
-    val averageWeight: Double = 0.0,
+    val averageWeight: Double? = null,
     val answeredCount: Int = 0,
     val error: String? = null
 ) {
@@ -194,10 +201,11 @@ data class SoftSkillsQuestionComparison(
     val teacherEntries: List<SoftSkillsTeacherAnswerEntry> = emptyList()
 ) {
     fun teacherWeightFor(selectedStaffId: Long?): Int? {
+        val graded = teacherEntries.filter { it.answerWeight > 0 }
         return if (selectedStaffId != null) {
-            teacherEntries.firstOrNull { it.staffId == selectedStaffId }?.answerWeight
+            graded.firstOrNull { it.staffId == selectedStaffId }?.answerWeight
         } else {
-            val weights = teacherEntries.map { it.answerWeight }
+            val weights = graded.map { it.answerWeight }
             if (weights.isEmpty()) null else Math.round(weights.average()).toInt()
         }
     }
@@ -206,11 +214,14 @@ data class SoftSkillsQuestionComparison(
         return if (selectedStaffId != null) {
             teacherEntries.firstOrNull { it.staffId == selectedStaffId }?.answerText
         } else {
-            if (teacherEntries.isEmpty()) null
-            else if (teacherEntries.size == 1) teacherEntries.first().answerText
-            else {
-                val avg = teacherEntries.map { it.answerWeight }.average()
-                "Среднее по ${teacherEntries.size} учит. (${Math.round(avg)}%)"
+            val graded = teacherEntries.filter { it.answerWeight > 0 }
+            if (graded.isEmpty()) {
+                teacherEntries.firstOrNull()?.answerText
+            } else if (graded.size == 1) {
+                graded.first().answerText
+            } else {
+                val avg = graded.map { it.answerWeight }.average()
+                "Среднее по ${graded.size} учит. (${Math.round(avg)}%)"
             }
         }
     }
