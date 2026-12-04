@@ -831,7 +831,7 @@ fun AddDashboardBlockMenu(
                     onClick = {}
                 ),
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
             tonalElevation = 6.dp,
             shadowElevation = 12.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))

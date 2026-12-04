@@ -1,6 +1,7 @@
 package ru.mesh.expressive.ui.screens
 
 import ru.mesh.expressive.ui.components.ExpressiveIconButton
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -133,6 +134,11 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
     val scheduleTomorrow by viewModel.scheduleTomorrow.collectAsState()
     val isCompactSchedule by viewModel.isCompactSchedule.collectAsState()
     val hideExtraActivities by viewModel.hideExtraActivities.collectAsState()
+    val showScheduleRoom by viewModel.showScheduleRoom.collectAsState()
+    val showScheduleReplacement by viewModel.showScheduleReplacement.collectAsState()
+    val showScheduleTeacher by viewModel.showScheduleTeacher.collectAsState()
+    val showCollegeIcons by viewModel.showCollegeIcons.collectAsState()
+    var showScheduleDisplaySheet by remember { mutableStateOf(false) }
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
     val isCollegeMode = isCollegeRegion || viewModel.sessionManager.epguIsCollege
@@ -348,7 +354,9 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
             // Compact Weekly Calendar Strip (Chips)
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(ExpressiveCardShape),
                     shape = ExpressiveCardShape,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
@@ -412,26 +420,45 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                 }
                             }
 
-                            val isCurrentActiveWeek = weekOffset == (if (isNextWeekAuto) 1 else 0)
-                            val isCurrentActiveDay = if (isSunday) selectedDayIndex == 0 else selectedDayIndex == todayDayOfWeekIndex
-                            if (!isCurrentActiveWeek || !isCurrentActiveDay) {
-                                Surface(
-                                    shape = PillShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    modifier = Modifier
-                                        .clip(PillShape)
-                                        .expressiveBounceClick {
-                                            weekOffset = if (isNextWeekAuto) 1 else 0
-                                            userManuallySelectedDay = false
-                                            selectedDayIndex = defaultSelectedDayIndex
-                                        }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val isCurrentActiveWeek = weekOffset == (if (isNextWeekAuto) 1 else 0)
+                                val isCurrentActiveDay = if (isSunday) selectedDayIndex == 0 else selectedDayIndex == todayDayOfWeekIndex
+                                if (!isCurrentActiveWeek || !isCurrentActiveDay) {
+                                    Surface(
+                                        shape = PillShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        modifier = Modifier
+                                            .clip(PillShape)
+                                            .expressiveBounceClick {
+                                                weekOffset = if (isNextWeekAuto) 1 else 0
+                                                userManuallySelectedDay = false
+                                                selectedDayIndex = defaultSelectedDayIndex
+                                            }
+                                    ) {
+                                        Text(
+                                            text = if (isSunday) "К след. ПН" else if (!isCurrentActiveWeek) "К текущей" else "Сегодня",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                ExpressiveIconButton(
+                                    tooltipText = "Отображение расписания",
+                                    shape = CircleShape,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    onClick = { showScheduleDisplaySheet = true },
+                                    modifier = Modifier.size(30.dp)
                                 ) {
-                                    Text(
-                                        text = if (isSunday) "К след. ПН" else if (!isCurrentActiveWeek) "К текущей" else "Сегодня",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = "Отображение расписания",
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
@@ -450,7 +477,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                 val isFirst = index == 0
                                 val isLast = index == displayedWeekDays.size - 1
                                 val isToday = day.isToday
-                                val isDark = isSystemInDarkTheme()
+                                val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
                                 val collegeBadge = if (isCollegeMode) {
                                     val dayRaw = weekSchedule[day.dateStr]
                                         ?: if (weekOffset == 0 && !isSunday) {
@@ -560,7 +587,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                         modifier = Modifier.fillMaxSize(),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (topLeftShapeKind != null) {
+                                        if (showCollegeIcons && topLeftShapeKind != null) {
                                             CollegeCornerShapeIcon(
                                                 kind = topLeftShapeKind,
                                                 color = topLeftBadgeColor,
@@ -570,7 +597,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                                     .size(7.dp)
                                             )
                                         }
-                                        if (hasFewerPairsBadge) {
+                                        if (showCollegeIcons && hasFewerPairsBadge) {
                                             CollegeCornerShapeIcon(
                                                 kind = CollegeCornerShapeKind.STAR,
                                                 color = bottomRightBadgeColor,
@@ -617,7 +644,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                             }
                         }
 
-                        if (isCollegeMode) {
+                        if (isCollegeMode && showCollegeIcons) {
                             Spacer(modifier = Modifier.height(7.dp))
                             FlowRow(
                                 modifier = Modifier
@@ -690,6 +717,9 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                         lesson = lesson,
                         isCompact = isCompactSchedule,
                         isHighlighted = highlightedLessonSubject?.equals(lesson.subject, ignoreCase = true) == true,
+                        showRoom = showScheduleRoom,
+                        showReplacement = showScheduleReplacement,
+                        showTeacher = showScheduleTeacher,
                         onClick = { viewModel.openLessonDetails(lesson) }
                     )
                 }
@@ -705,6 +735,13 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
             }
         }
     }
+
+    if (showScheduleDisplaySheet) {
+        ru.mesh.expressive.ui.components.ScheduleDisplaySettingsSheet(
+            viewModel = viewModel,
+            onDismiss = { showScheduleDisplaySheet = false }
+        )
+    }
 }
 
 @Composable
@@ -712,14 +749,17 @@ fun DetailedLessonCard(
     lesson: LessonScheduleItem,
     isCompact: Boolean = false,
     isHighlighted: Boolean = false,
+    showRoom: Boolean = true,
+    showReplacement: Boolean = true,
+    showTeacher: Boolean = true,
     onClick: (() -> Unit)? = null
 ) {
     val isControlWork = lesson.isControlWork ||
         lesson.lessonFormName?.contains("Контрольн", ignoreCase = true) == true
-    val isReplacedTeacher = lesson.isReplaced && !lesson.isCanceled
-    val isCanceled = lesson.isCanceled
-    val displayTeacher = lesson.teacherName.takeIf { it.isNotBlank() && it != "Учитель" }
-    val isDark = isSystemInDarkTheme()
+    val isReplacedTeacher = showReplacement && lesson.isReplaced && !lesson.isCanceled
+    val isCanceled = showReplacement && lesson.isCanceled
+    val displayTeacher = if (showTeacher) lesson.teacherName.takeIf { it.isNotBlank() && it != "Учитель" } else null
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val replaceOrange = if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100)
     if (isCompact) {
         val compactShape = RoundedCornerShape(14.dp)
@@ -730,6 +770,7 @@ fun DetailedLessonCard(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
+                .cardBackdropBlur(compactShape)
                 .searchHighlight(isHighlighted, cornerRadius = 14.dp)
                 .clip(compactShape)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
@@ -842,7 +883,7 @@ fun DetailedLessonCard(
                         ) {
                             val metaText = buildString {
                                 append("${lesson.startTime}–${lesson.endTime}")
-                                if (lesson.room.isNotBlank() && lesson.room != "—") {
+                                if (showRoom && lesson.room.isNotBlank() && lesson.room != "—") {
                                     append(" • ${lesson.room}")
                                 }
                             }
@@ -947,6 +988,7 @@ fun DetailedLessonCard(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
+                .cardBackdropBlur(ExpressiveCardShape)
                 .searchHighlight(isHighlighted, cornerRadius = 20.dp)
                 .clip(ExpressiveCardShape)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
@@ -985,7 +1027,7 @@ fun DetailedLessonCard(
                         Spacer(modifier = Modifier.width(10.dp))
                         val timeAndRoom = buildString {
                             append("${lesson.startTime} – ${lesson.endTime}")
-                            if (lesson.room.isNotBlank() && lesson.room != "—") {
+                            if (showRoom && lesson.room.isNotBlank() && lesson.room != "—") {
                                 append(" • ${lesson.room}")
                             }
                         }

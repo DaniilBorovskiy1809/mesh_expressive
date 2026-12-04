@@ -1,6 +1,7 @@
 package ru.mesh.expressive.ui.screens
 
 import ru.mesh.expressive.ui.components.ExpressiveIconButton
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -384,34 +385,35 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                                             )
                                         }
                                     }
-                                    DropdownMenu(
-                                        expanded = showPeriodModeMenu,
-                                        onDismissRequest = { showPeriodModeMenu = false }
-                                    ) {
-                                        periodModeOptions.forEach { (modeKey, modeLabel) ->
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = modeLabel,
-                                                        fontWeight = if (modeKey == studyPeriodMode) FontWeight.Bold else FontWeight.Normal
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    if (modeKey == studyPeriodMode) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.Check,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    }
-                                                },
-                                                onClick = {
-                                                    viewModel.setStudyPeriodMode(modeKey)
-                                                    showPeriodModeMenu = false
-                                                }
+                                    val popupItems = remember(periodModeOptions, studyPeriodMode) {
+                                        periodModeOptions.map { (modeKey, modeLabel) ->
+                                            val icon = when (modeKey) {
+                                                "AUTO" -> Icons.Rounded.AutoAwesome
+                                                "SEMESTERS" -> Icons.Rounded.ViewAgenda
+                                                "QUARTERS" -> Icons.Rounded.GridView
+                                                "TRIMESTERS" -> Icons.Rounded.ViewWeek
+                                                else -> Icons.Rounded.ViewModule
+                                            }
+                                            ru.mesh.expressive.ui.components.ExpressivePopupMenuItem(
+                                                key = modeKey,
+                                                title = modeLabel,
+                                                icon = icon,
+                                                selected = modeKey == studyPeriodMode
                                             )
                                         }
                                     }
+                                    ru.mesh.expressive.ui.components.ExpressiveContextMenuPopup(
+                                        expanded = showPeriodModeMenu,
+                                        onDismiss = { showPeriodModeMenu = false },
+                                        items = popupItems,
+                                        onItemClick = { item ->
+                                            viewModel.setStudyPeriodMode(item.key)
+                                            showPeriodModeMenu = false
+                                        },
+                                        alignment = Alignment.TopEnd,
+                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f),
+                                        menuWidth = 228.dp
+                                    )
                                 }
                             }
                         }
@@ -657,14 +659,16 @@ fun FixableMarksGroupCard(
         label = "fixable_arrow_rotation"
     )
 
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val cardBg = if (isDark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow
     val itemBg = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface
     val redContent = if (isDark) Color(0xFFFF7C83) else Color(0xFFC62828)
     val redPillBg = if (isDark) Color(0xFFE94255).copy(alpha = 0.22f) else Color(0xFFFFEBEE)
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveCardShape),
         shape = ExpressiveCardShape,
         colors = CardDefaults.cardColors(
             containerColor = cardBg
@@ -825,7 +829,9 @@ fun DateMarksGroupCard(
     onMarkClick: ((MarkItem) -> Unit)? = null
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveCardShape),
         shape = ExpressiveCardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -872,7 +878,7 @@ fun DateMarksGroupCard(
                     val isPoint = mark.isPoint || !mark.pointDate.isNullOrBlank() || mark.rawValue.endsWith(".") || mark.rawValue == "."
                     val isExpired = mark.isPointExpired
                     val formattedPointDate = if (isPoint && !mark.pointDate.isNullOrBlank()) ru.mesh.expressive.util.DateUtils.formatPointDate(mark.pointDate) else null
-                    val isDark = isSystemInDarkTheme()
+                    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
 
                     Row(
                         modifier = Modifier
@@ -1034,7 +1040,7 @@ fun SubjectMarksCard(
     val hasFinalMark = !subjectSummary.finalMark.isNullOrBlank()
     val finalVal = subjectSummary.finalMark.orEmpty()
 
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
 
     val markColor = when {
         effAvg <= 0.0 -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -1057,6 +1063,7 @@ fun SubjectMarksCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveCardShape)
             .searchHighlight(isHighlighted, cornerRadius = 20.dp)
             .clip(ExpressiveCardShape)
             .clickable { isExpanded = !isExpanded },

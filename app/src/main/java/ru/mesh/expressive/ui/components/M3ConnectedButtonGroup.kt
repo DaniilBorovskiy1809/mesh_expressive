@@ -62,7 +62,7 @@ fun <T> M3ConnectedButtonGroup(
 ) {
     val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
 
     val itemContent: @Composable (Int, T) -> Unit = { index, item ->
         val isSelected = item == selectedItem

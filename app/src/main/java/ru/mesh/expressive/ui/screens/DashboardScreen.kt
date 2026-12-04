@@ -1,6 +1,7 @@
 package ru.mesh.expressive.ui.screens
 
 import android.os.SystemClock
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -66,6 +67,7 @@ import ru.mesh.expressive.ui.viewmodel.MainTab
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     viewModel: MeshMainViewModel,
@@ -81,6 +83,9 @@ fun DashboardScreen(
     val hideExtraActivities by viewModel.hideExtraActivities.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val activeGpa by viewModel.activeGpa.collectAsState()
+    val dashboardGpaScope by viewModel.dashboardGpaScope.collectAsState()
+    val studyPeriodMode by viewModel.studyPeriodMode.collectAsState()
+    var showGpaScopeSheet by remember { mutableStateOf(false) }
     val epguSyncError by viewModel.epguSyncError.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
     val customClubs by viewModel.customClubs.collectAsState()
@@ -115,6 +120,8 @@ fun DashboardScreen(
         isCompactSchedule = isCompactSchedule,
         isRefreshing = isRefreshing,
         activeGpa = activeGpa,
+        dashboardGpaScope = dashboardGpaScope,
+        studyPeriodMode = studyPeriodMode,
         epguSyncError = epguSyncError,
         isCollegeRegion = isCollegeRegion,
         isLoggedIn = viewModel.isLoggedIn,
@@ -134,6 +141,7 @@ fun DashboardScreen(
         onAddBlock = { viewModel.addDashboardBlock(it) },
         onResetBlocks = { viewModel.resetDashboardBlocks() },
         onExitEditMode = { viewModel.exitDashboardEditMode() },
+        onGpaLongClick = { if (!isEditMode) showGpaScopeSheet = true },
         vacationsCard = { editMode ->
             ru.mesh.expressive.ui.components.VacationsCard(
                 viewModel = viewModel,
@@ -141,6 +149,109 @@ fun DashboardScreen(
             )
         }
     )
+
+    if (showGpaScopeSheet) {
+        val gpaSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val gpaSheetScope = rememberCoroutineScope()
+        val options = listOf(
+            Triple("YEAR", "Год", "Средний балл за весь учебный год"),
+            Triple("MONTH", "Месяц", "Средний балл за последние 30 дней"),
+            Triple("QUARTERS", "Четверть", "Текущая четверть"),
+            Triple("TRIMESTERS", "Триместр", "Текущий триместр")
+        )
+        ModalBottomSheet(
+            onDismissRequest = { showGpaScopeSheet = false },
+            sheetState = gpaSheetState,
+            windowInsets = WindowInsets(0, 0, 0, 0),
+            shape = ExpressiveBottomSheetShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
+            dragHandle = {
+                BottomSheetDefaults.DragHandle(
+                    width = 32.dp,
+                    height = 4.dp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                )
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Период среднего балла",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp)
+                )
+                options.forEachIndexed { idx, (key, title, subtitle) ->
+                    val isSelected = when (key) {
+                        "YEAR" -> dashboardGpaScope == "YEAR"
+                        "MONTH" -> dashboardGpaScope == "MONTH"
+                        "QUARTERS" -> dashboardGpaScope == "PERIOD" && studyPeriodMode == "QUARTERS"
+                        "TRIMESTERS" -> dashboardGpaScope == "PERIOD" && studyPeriodMode == "TRIMESTERS"
+                        else -> false
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape(idx, options.size),
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    when (key) {
+                                        "YEAR" -> viewModel.setDashboardGpaScope("YEAR")
+                                        "MONTH" -> viewModel.setDashboardGpaScope("MONTH")
+                                        "QUARTERS" -> {
+                                            viewModel.setStudyPeriodMode("QUARTERS")
+                                            viewModel.setDashboardGpaScope("PERIOD")
+                                        }
+                                        "TRIMESTERS" -> {
+                                            viewModel.setStudyPeriodMode("TRIMESTERS")
+                                            viewModel.setDashboardGpaScope("PERIOD")
+                                        }
+                                    }
+                                    gpaSheetScope.launch {
+                                        gpaSheetState.hide()
+                                    }.invokeOnCompletion {
+                                        if (!gpaSheetState.isVisible) showGpaScopeSheet = false
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -155,6 +266,8 @@ fun DashboardContent(
     isCompactSchedule: Boolean,
     isRefreshing: Boolean,
     activeGpa: Double,
+    dashboardGpaScope: String = "PERIOD",
+    studyPeriodMode: String = "AUTO",
     epguSyncError: String? = null,
     isCollegeRegion: Boolean = false,
     isLoggedIn: Boolean,
@@ -169,6 +282,7 @@ fun DashboardContent(
     onOpenHomeworkDetails: (HomeworkItem) -> Unit,
     onToggleHomework: (String) -> Unit,
     onOpenMarkDetails: (MarkItem) -> Unit = {},
+    onGpaLongClick: () -> Unit = {},
     onMoveBlock: (Int, Int) -> Unit = { _, _ -> },
     onRemoveBlock: (DashboardBlockType) -> Unit = {},
     onAddBlock: (DashboardBlockType) -> Unit = {},
@@ -454,8 +568,8 @@ fun DashboardContent(
                     }
                     val pairedCompactHeight: Dp? = when {
                         spanCount != 1 -> null
-                        block == DashboardBlockType.GPA_CARD || block == DashboardBlockType.MEALS_CARD -> 140.dp
-                        partnerBlock == DashboardBlockType.GPA_CARD || partnerBlock == DashboardBlockType.MEALS_CARD -> 140.dp
+                        block == DashboardBlockType.GPA_CARD || block == DashboardBlockType.MEALS_CARD -> 114.dp
+                        partnerBlock == DashboardBlockType.GPA_CARD || partnerBlock == DashboardBlockType.MEALS_CARD -> 114.dp
                         else -> 86.dp
                     }
 
@@ -552,6 +666,8 @@ fun DashboardContent(
                             dashboardDay = dashboardDay,
                             isCompactSchedule = isCompactSchedule,
                             activeGpa = activeGpa,
+        dashboardGpaScope = dashboardGpaScope,
+        studyPeriodMode = studyPeriodMode,
                             recentMarks = recentMarks,
                             sectionTitle = sectionTitle,
                             dayTitle = dayTitle,
@@ -568,6 +684,7 @@ fun DashboardContent(
                             onOpenHomeworkDetails = onOpenHomeworkDetails,
                             onToggleHomework = onToggleHomework,
                             onOpenMarkDetails = onOpenMarkDetails,
+                            onGpaLongClick = onGpaLongClick,
                             vacationsCard = vacationsCard
                         )
                     }
@@ -608,6 +725,8 @@ fun DashboardContent(
                     dashboardDay = dashboardDay,
                     isCompactSchedule = isCompactSchedule,
                     activeGpa = activeGpa,
+        dashboardGpaScope = dashboardGpaScope,
+        studyPeriodMode = studyPeriodMode,
                     recentMarks = recentMarks,
                     sectionTitle = sectionTitle,
                     dayTitle = dayTitle,
@@ -678,6 +797,8 @@ private fun DashboardBlockItemContent(
     dashboardDay: DashboardDay,
     isCompactSchedule: Boolean,
     activeGpa: Double,
+    dashboardGpaScope: String = "PERIOD",
+    studyPeriodMode: String = "AUTO",
     recentMarks: List<MarkItem>,
     sectionTitle: String,
     dayTitle: String,
@@ -694,6 +815,7 @@ private fun DashboardBlockItemContent(
     onOpenHomeworkDetails: (HomeworkItem) -> Unit,
     onToggleHomework: (String) -> Unit,
     onOpenMarkDetails: (MarkItem) -> Unit,
+    onGpaLongClick: () -> Unit = {},
     vacationsCard: @Composable (Boolean) -> Unit
 ) {
     when (block) {
@@ -780,13 +902,14 @@ private fun DashboardBlockItemContent(
             val heightModifier = if (pairedCompactHeight != null) {
                 Modifier.height(pairedCompactHeight)
             } else {
-                Modifier.defaultMinSize(minHeight = 120.dp)
+                Modifier.defaultMinSize(minHeight = 104.dp)
             }
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(heightModifier)
-                    .expressiveBounceClick { if (!isEditMode) onNavigate(MainTab.MARKS) },
+                    .expressiveBounceClick(onLongClick = onGpaLongClick) { if (!isEditMode) onNavigate(MainTab.MARKS) }
+                    .cardBackdropBlur(ExpressiveCardShape),
                 shape = ExpressiveCardShape,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -795,50 +918,48 @@ private fun DashboardBlockItemContent(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(end = if (isEditMode) 28.dp else 0.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Ср. балл",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.TrendingUp,
-                                contentDescription = null,
-                                tint = ScoreGreen,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = if (activeGpa > 0.0) String.format(java.util.Locale.getDefault(), "%.2f", activeGpa) else "—",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (activeGpa > 0.0) ScoreGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(22.dp),
-                        contentAlignment = Alignment.CenterStart
+                            .padding(end = if (isEditMode) 28.dp else 0.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (activeGpa > 0.0) "Текущий период" else "Оценок пока нет",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "Ср. балл",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Icon(
+                            imageVector = Icons.Rounded.TrendingUp,
+                            contentDescription = null,
+                            tint = ScoreGreen,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (activeGpa > 0.0) String.format(java.util.Locale.getDefault(), "%.2f", activeGpa) else "—",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (activeGpa > 0.0) ScoreGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = when {
+                            activeGpa <= 0.0 -> "Оценок пока нет"
+                            dashboardGpaScope == "YEAR" -> "За год"
+                            dashboardGpaScope == "MONTH" -> "За месяц"
+                            studyPeriodMode == "QUARTERS" -> "Четверть"
+                            studyPeriodMode == "TRIMESTERS" -> "Триместр"
+                            else -> "Текущий период"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -847,13 +968,16 @@ private fun DashboardBlockItemContent(
             val heightModifier = if (pairedCompactHeight != null) {
                 Modifier.height(pairedCompactHeight)
             } else {
-                Modifier.defaultMinSize(minHeight = 120.dp)
+                Modifier.defaultMinSize(minHeight = 104.dp)
             }
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(heightModifier)
-                    .expressiveBounceClick { if (!isEditMode) onNavigate(MainTab.MEALS) },
+                    .expressiveBounceClick(
+                        onLongClick = { if (!isEditMode) onNavigate(MainTab.MOSKVENOK) }
+                    ) { if (!isEditMode) onNavigate(MainTab.MEALS) }
+                    .cardBackdropBlur(ExpressiveCardShape),
                 shape = ExpressiveCardShape,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -862,50 +986,41 @@ private fun DashboardBlockItemContent(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(end = if (isEditMode) 28.dp else 0.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Москвёнок",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.Restaurant,
-                                contentDescription = null,
-                                tint = MoskvionokBlue,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = String.format(java.util.Locale.getDefault(), "%.2f ₽", meals.clientBalanceRub),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(22.dp),
-                        contentAlignment = Alignment.CenterStart
+                            .padding(end = if (isEditMode) 28.dp else 0.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (meals.hotMealSubscribed) "Горячее питание" else "Баланс счёта",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "Москвёнок",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Icon(
+                            imageVector = Icons.Rounded.Restaurant,
+                            contentDescription = null,
+                            tint = MoskvionokBlue,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = String.format(java.util.Locale.getDefault(), "%.2f ₽", meals.clientBalanceRub),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (meals.hotMealSubscribed) "Горячее питание" else "Баланс счёта",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -920,7 +1035,8 @@ private fun DashboardBlockItemContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(heightModifier)
-                    .expressiveBounceClick { if (!isEditMode) onNavigate(MainTab.STUDENT_CARD) },
+                    .expressiveBounceClick { if (!isEditMode) onNavigate(MainTab.STUDENT_CARD) }
+                    .cardBackdropBlur(ExpressiveCardShape),
                 shape = ExpressiveCardShape,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
@@ -966,7 +1082,8 @@ private fun DashboardBlockItemContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(heightModifier)
-                    .expressiveBounceClick { if (!isEditMode) onNavigate(MainTab.GRADEBOOK) },
+                    .expressiveBounceClick { if (!isEditMode) onNavigate(MainTab.GRADEBOOK) }
+                    .cardBackdropBlur(ExpressiveCardShape),
                 shape = ExpressiveCardShape,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
@@ -1302,7 +1419,7 @@ fun LessonCard(
     isCompact: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     var isOngoing by remember(lesson.id, lesson.date, lesson.startTime, lesson.endTime, lesson.isOngoing, lesson.isCanceled) {
         mutableStateOf(isLessonCurrentlyOngoing(lesson))
     }
@@ -1483,6 +1600,7 @@ fun LessonCard(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
+                .cardBackdropBlur(ExpressiveCardShape)
                 .clip(ExpressiveCardShape)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
             shape = ExpressiveCardShape,

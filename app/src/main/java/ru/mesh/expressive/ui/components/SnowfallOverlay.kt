@@ -97,7 +97,7 @@ fun SnowfallOverlay(
     val primaryColor = MaterialTheme.colorScheme.primary
     val primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
 
-    val isDarkTheme = surfaceColor.luminance() < 0.5f
+    val isDarkTheme = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val baseSnowColor = remember(isDarkTheme, primaryColor, primaryContainerColor, shape) {
         if (shape == SnowShape.RAIN) {
             if (isDarkTheme) {

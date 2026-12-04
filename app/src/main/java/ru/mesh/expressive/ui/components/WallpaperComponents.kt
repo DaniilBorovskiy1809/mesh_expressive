@@ -4,8 +4,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
+import android.graphics.Shader
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -41,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,18 +54,27 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -75,6 +89,309 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+data class BlurredWallpaperState(
+    val bitmap: ImageBitmap? = null,
+    val dimColor: Color = Color.Transparent,
+    val screenWidthPx: Int = 1,
+    val screenHeightPx: Int = 1
+)
+
+val LocalBlurredWallpaper = compositionLocalOf { BlurredWallpaperState() }
+
+class LiveBackdropBlurState {
+    var contentNode: Any? = null
+    var blurredNode: Any? = null
+    var sourcePosInRoot: Offset = Offset.Zero
+    var blurRadiusPx: Float = 0f
+}
+
+val LocalLiveBackdropBlur = compositionLocalOf<LiveBackdropBlurState?> { null }
+
+@Composable
+fun rememberLiveBackdropBlurState(blurRadiusDp: Float): LiveBackdropBlurState? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || blurRadiusDp <= 0.5f) {
+        return null
+    }
+    val density = LocalDensity.current
+    val radiusPx = with(density) { blurRadiusDp.dp.toPx() }.coerceIn(1f, 80f)
+    val state = remember {
+        LiveBackdropBlurState().apply {
+            contentNode = RenderNode("liveBackdropContent")
+            blurredNode = RenderNode("liveBackdropBlurred")
+        }
+    }
+    state.blurRadiusPx = radiusPx
+    (state.blurredNode as? RenderNode)?.setRenderEffect(
+        RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP)
+    )
+    return state
+}
+
+fun Modifier.liveBackdropSource(state: LiveBackdropBlurState?): Modifier = composed {
+    if (state == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@composed this
+    this
+        .onGloballyPositioned { coords ->
+            state.sourcePosInRoot = coords.positionInRoot()
+        }
+        .drawWithContent {
+            val cNode = state.contentNode as? RenderNode
+            val bNode = state.blurredNode as? RenderNode
+            if (cNode == null || bNode == null) {
+                drawContent()
+                return@drawWithContent
+            }
+            val w = size.width.roundToInt().coerceAtLeast(1)
+            val h = size.height.roundToInt().coerceAtLeast(1)
+            cNode.setPosition(0, 0, w, h)
+            val recCanvas = cNode.beginRecording(w, h)
+            val composeRecCanvas = androidx.compose.ui.graphics.Canvas(recCanvas)
+            val prevCanvas = drawContext.canvas
+            drawContext.canvas = composeRecCanvas
+            try {
+                drawContent()
+            } finally {
+                drawContext.canvas = prevCanvas
+                cNode.endRecording()
+            }
+            bNode.setPosition(0, 0, w, h)
+            val bCanvas = bNode.beginRecording(w, h)
+            try {
+                bCanvas.drawRenderNode(cNode)
+            } finally {
+                bNode.endRecording()
+            }
+            drawContext.canvas.nativeCanvas.drawRenderNode(cNode)
+        }
+}
+
+fun Modifier.liveDockBackdropBlur(shape: Shape): Modifier = composed {
+    val liveState = LocalLiveBackdropBlur.current
+    val base = this.cardBackdropBlur(shape)
+    if (liveState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        var posInRoot by remember { mutableStateOf(Offset.Zero) }
+        return@composed base
+            .onGloballyPositioned { coords ->
+                posInRoot = coords.positionInRoot()
+            }
+            .clip(shape)
+            .drawBehind {
+                val bNode = liveState.blurredNode as? RenderNode ?: return@drawBehind
+                val nc = drawContext.canvas.nativeCanvas
+                if (nc.isHardwareAccelerated) {
+                    nc.save()
+                    nc.translate(
+                        liveState.sourcePosInRoot.x - posInRoot.x,
+                        liveState.sourcePosInRoot.y - posInRoot.y
+                    )
+                    nc.drawRenderNode(bNode)
+                    nc.restore()
+                }
+            }
+    }
+    base
+}
+
+@Composable
+fun rememberBlurredWallpaperState(
+    wallpaperPath: String?,
+    dimAlpha: Float,
+    blurRadius: Float,
+    isDarkTheme: Boolean
+): BlurredWallpaperState {
+    val context = LocalContext.current
+    val dm = context.resources.displayMetrics
+    val screenW = dm.widthPixels.coerceAtLeast(1)
+    val screenH = dm.heightPixels.coerceAtLeast(1)
+
+    val scrimColor = if (isDarkTheme) {
+        Color.Black.copy(alpha = dimAlpha.coerceIn(0f, 1f))
+    } else {
+        Color.White.copy(alpha = (dimAlpha * 0.85f).coerceIn(0f, 1f))
+    }
+
+    var blurredBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(wallpaperPath, blurRadius, screenW, screenH) {
+        if (wallpaperPath.isNullOrBlank() || blurRadius <= 0.5f) {
+            blurredBitmap = null
+            return@LaunchedEffect
+        }
+        val file = File(wallpaperPath)
+        if (!file.exists()) {
+            blurredBitmap = null
+            return@LaunchedEffect
+        }
+        blurredBitmap = withContext(Dispatchers.Default) {
+            runCatching {
+                // Downscale to ~1/4 screen size for fast 60fps backdrop crop + smooth blur
+                val scale = 0.25f
+                val targetW = (screenW * scale).roundToInt().coerceIn(64, 540)
+                val targetH = (screenH * scale).roundToInt().coerceIn(64, 960)
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, opts)
+                var sample = 1
+                while (opts.outWidth / (sample * 2) >= targetW && opts.outHeight / (sample * 2) >= targetH) {
+                    sample *= 2
+                }
+                val decOpts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                val raw = BitmapFactory.decodeFile(file.absolutePath, decOpts) ?: return@runCatching null
+                val cropRatio = max(targetW.toFloat() / raw.width, targetH.toFloat() / raw.height)
+                val scaledW = (raw.width * cropRatio).roundToInt().coerceAtLeast(targetW)
+                val scaledH = (raw.height * cropRatio).roundToInt().coerceAtLeast(targetH)
+                val scaled = Bitmap.createScaledBitmap(raw, scaledW, scaledH, true)
+                if (scaled !== raw) raw.recycle()
+                val cropX = ((scaledW - targetW) / 2).coerceAtLeast(0)
+                val cropY = ((scaledH - targetH) / 2).coerceAtLeast(0)
+                val cropped = Bitmap.createBitmap(scaled, cropX, cropY, targetW, targetH)
+                if (cropped !== scaled) scaled.recycle()
+                val r = (blurRadius * 0.6f).roundToInt().coerceIn(1, 25)
+                stackBlurInPlace(cropped, r)
+                cropped.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+
+    return remember(blurredBitmap, scrimColor, screenW, screenH) {
+        BlurredWallpaperState(
+            bitmap = blurredBitmap,
+            dimColor = scrimColor,
+            screenWidthPx = screenW,
+            screenHeightPx = screenH
+        )
+    }
+}
+
+fun Modifier.cardBackdropBlur(shape: Shape): Modifier = composed {
+    val state = LocalBlurredWallpaper.current
+    val bmp = state.bitmap ?: return@composed this
+    var posInRoot by remember { mutableStateOf(Offset.Zero) }
+    this
+        .onGloballyPositioned { coords ->
+            posInRoot = coords.positionInRoot()
+        }
+        .clip(shape)
+        .drawBehind {
+            val scaleX = bmp.width.toFloat() / state.screenWidthPx.toFloat()
+            val scaleY = bmp.height.toFloat() / state.screenHeightPx.toFloat()
+            val sx = (posInRoot.x * scaleX).roundToInt().coerceIn(0, bmp.width - 1)
+            val sy = (posInRoot.y * scaleY).roundToInt().coerceIn(0, bmp.height - 1)
+            val sw = (size.width * scaleX).roundToInt().coerceIn(1, bmp.width - sx)
+            val sh = (size.height * scaleY).roundToInt().coerceIn(1, bmp.height - sy)
+            drawImage(
+                image = bmp,
+                srcOffset = IntOffset(sx, sy),
+                srcSize = IntSize(sw, sh),
+                dstOffset = IntOffset.Zero,
+                dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
+            )
+            if (state.dimColor.alpha > 0f) {
+                drawRect(state.dimColor)
+            }
+        }
+}
+
+private fun stackBlurInPlace(bitmap: Bitmap, radius: Int) {
+    if (radius < 1) return
+    val w = bitmap.width
+    val h = bitmap.height
+    val pix = IntArray(w * h)
+    bitmap.getPixels(pix, 0, w, 0, 0, w, h)
+    val wm = w - 1
+    val hm = h - 1
+    val wh = w * h
+    val div = radius + radius + 1
+    val r = IntArray(wh)
+    val g = IntArray(wh)
+    val b = IntArray(wh)
+    val vmin = IntArray(max(w, h))
+    var divsum = (div + 1) shr 1
+    divsum *= divsum
+    val dv = IntArray(256 * divsum)
+    for (i in dv.indices) dv[i] = i / divsum
+
+    var yw = 0
+    var yi = 0
+    val stack = Array(div) { IntArray(3) }
+    val r1 = radius + 1
+
+    for (y in 0 until h) {
+        var rsum = 0; var gsum = 0; var bsum = 0
+        var routsum = 0; var goutsum = 0; var boutsum = 0
+        var rinsum = 0; var ginsum = 0; var binsum = 0
+        for (i in -radius..radius) {
+            val p = pix[yi + min(wm, max(i, 0))]
+            val sir = stack[i + radius]
+            sir[0] = (p and 0xff0000) shr 16
+            sir[1] = (p and 0x00ff00) shr 8
+            sir[2] = p and 0x0000ff
+            val rbs = r1 - kotlin.math.abs(i)
+            rsum += sir[0] * rbs; gsum += sir[1] * rbs; bsum += sir[2] * rbs
+            if (i > 0) { rinsum += sir[0]; ginsum += sir[1]; binsum += sir[2] }
+            else { routsum += sir[0]; goutsum += sir[1]; boutsum += sir[2] }
+        }
+        var stackpointer = radius
+        for (x in 0 until w) {
+            r[yi] = dv[rsum]; g[yi] = dv[gsum]; b[yi] = dv[bsum]
+            rsum -= routsum; gsum -= goutsum; bsum -= boutsum
+            val stackstart = stackpointer - radius + div
+            val sir = stack[stackstart % div]
+            routsum -= sir[0]; goutsum -= sir[1]; boutsum -= sir[2]
+            if (y == 0) vmin[x] = min(x + radius + 1, wm)
+            val p = pix[yw + vmin[x]]
+            sir[0] = (p and 0xff0000) shr 16
+            sir[1] = (p and 0x00ff00) shr 8
+            sir[2] = p and 0x0000ff
+            rinsum += sir[0]; ginsum += sir[1]; binsum += sir[2]
+            rsum += rinsum; gsum += ginsum; bsum += binsum
+            stackpointer = (stackpointer + 1) % div
+            val sir2 = stack[stackpointer % div]
+            routsum += sir2[0]; goutsum += sir2[1]; boutsum += sir2[2]
+            rinsum -= sir2[0]; ginsum -= sir2[1]; binsum -= sir2[2]
+            yi++
+        }
+        yw += w
+    }
+    for (x in 0 until w) {
+        var rsum = 0; var gsum = 0; var bsum = 0
+        var routsum = 0; var goutsum = 0; var boutsum = 0
+        var rinsum = 0; var ginsum = 0; var binsum = 0
+        var yp = -radius * w
+        for (i in -radius..radius) {
+            yi = max(0, yp) + x
+            val sir = stack[i + radius]
+            sir[0] = r[yi]; sir[1] = g[yi]; sir[2] = b[yi]
+            val rbs = r1 - kotlin.math.abs(i)
+            rsum += r[yi] * rbs; gsum += g[yi] * rbs; bsum += b[yi] * rbs
+            if (i > 0) { rinsum += sir[0]; ginsum += sir[1]; binsum += sir[2] }
+            else { routsum += sir[0]; goutsum += sir[1]; boutsum += sir[2] }
+            if (i < hm) yp += w
+        }
+        yi = x
+        var stackpointer = radius
+        for (y in 0 until h) {
+            pix[yi] = (-0x1000000 and pix[yi]) or (dv[rsum] shl 16) or (dv[gsum] shl 8) or dv[bsum]
+            rsum -= routsum; gsum -= goutsum; bsum -= boutsum
+            val stackstart = stackpointer - radius + div
+            val sir = stack[stackstart % div]
+            routsum -= sir[0]; goutsum -= sir[1]; boutsum -= sir[2]
+            if (x == 0) vmin[y] = min(y + r1, hm) * w
+            val p = x + vmin[y]
+            sir[0] = r[p]; sir[1] = g[p]; sir[2] = b[p]
+            rinsum += sir[0]; ginsum += sir[1]; binsum += sir[2]
+            rsum += rinsum; gsum += ginsum; bsum += binsum
+            stackpointer = (stackpointer + 1) % div
+            val sir2 = stack[stackpointer]
+            routsum += sir2[0]; goutsum += sir2[1]; boutsum += sir2[2]
+            rinsum -= sir2[0]; ginsum -= sir2[1]; binsum -= sir2[2]
+            yi += w
+        }
+    }
+    bitmap.setPixels(pix, 0, w, 0, 0, w, h)
+}
+
 @Composable
 fun WallpaperBackground(
     wallpaperPath: String?,
@@ -88,13 +405,7 @@ fun WallpaperBackground(
     if (!file.exists()) return
 
     val context = LocalContext.current
-    val imageModifier = if (blurRadius > 0f) {
-        Modifier
-            .fillMaxSize()
-            .blur(blurRadius.dp)
-    } else {
-        Modifier.fillMaxSize()
-    }
+    val imageModifier = Modifier.fillMaxSize()
 
     val scrimColor = if (isDarkTheme) {
         Color.Black.copy(alpha = dimAlpha.coerceIn(0f, 1f))

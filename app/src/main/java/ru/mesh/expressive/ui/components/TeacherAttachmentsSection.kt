@@ -82,7 +82,13 @@ fun TeacherAttachmentsSection(
         files.forEachIndexed { idx, fileMat ->
             val ext = fileMat.title.substringAfterLast('.', "").lowercase()
             val (icon, tintColor) = getFileVisuals(ext)
-            val isDownloaded = downloadedFiles.contains(fileMat.title) || MeshFileDownloader.isDownloaded(context, fileMat.title)
+            val isWebScenario = fileMat.typeName.contains("Сценарий", ignoreCase = true) ||
+                fileMat.typeName.contains("Интерактив", ignoreCase = true) ||
+                fileMat.typeName.contains("Видео", ignoreCase = true) ||
+                fileMat.url.orEmpty().contains("uchebnik.mos.ru/cms/materials", ignoreCase = true) ||
+                fileMat.url.orEmpty().endsWith("/view", ignoreCase = true)
+            val isDownloaded = !isWebScenario &&
+                (downloadedFiles.contains(fileMat.title) || MeshFileDownloader.isDownloaded(context, fileMat.title))
             val isCurrentDownloading = downloadingUrl == fileMat.url && !fileMat.url.isNullOrBlank()
             val segShape = expressiveSheetSegmentShape(idx, files.size)
 
@@ -91,8 +97,18 @@ fun TeacherAttachmentsSection(
                     .fillMaxWidth()
                     .clip(segShape)
                     .clickable {
-                        if (!fileMat.url.isNullOrBlank()) {
-                            viewModel.openAttachment(context, fileMat.url, fileMat.title)
+                        val url = fileMat.url.orEmpty()
+                        if (url.isNotBlank()) {
+                            if (isWebScenario) {
+                                viewModel.openTestExecution(
+                                    url = url,
+                                    title = fileMat.title,
+                                    homeworkEntryId = fileMat.homeworkEntryId,
+                                    materialUuid = fileMat.materialUuid
+                                )
+                            } else {
+                                viewModel.openAttachment(context, url, fileMat.title)
+                            }
                         }
                     },
                 shape = segShape,
@@ -140,7 +156,32 @@ fun TeacherAttachmentsSection(
 
                     Spacer(modifier = Modifier.width(8.dp))
 
-                    if (isCurrentDownloading) {
+                    if (isWebScenario) {
+                        FilledTonalButton(
+                            onClick = {
+                                val url = fileMat.url.orEmpty()
+                                if (url.isNotBlank()) {
+                                    viewModel.openTestExecution(
+                                        url = url,
+                                        title = fileMat.title,
+                                        homeworkEntryId = fileMat.homeworkEntryId,
+                                        materialUuid = fileMat.materialUuid
+                                    )
+                                }
+                            },
+                            shape = PillShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Visibility,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Открыть", style = MaterialTheme.typography.labelSmall)
+                        }
+                    } else if (isCurrentDownloading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(24.dp),
                             strokeWidth = 2.5.dp,

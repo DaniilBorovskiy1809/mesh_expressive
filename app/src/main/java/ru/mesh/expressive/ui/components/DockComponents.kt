@@ -151,6 +151,7 @@ fun ExpressiveCapsuleDock(
     tabs: List<MainTab>,
     onTabSelected: (MainTab) -> Unit,
     rightAction: String = "SETTINGS",
+    dockOpacity: Float = 1f,
     onRightActionClick: () -> Unit = {},
     onRightActionLongClick: (() -> Unit)? = null,
     rightActionMenuContent: @Composable () -> Unit = {},
@@ -189,6 +190,7 @@ fun ExpressiveCapsuleDock(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .height(62.dp)
+                .liveDockBackdropBlur(CircleShape)
                 .onGloballyPositioned { coords ->
                     dockWidth = coords.size.width.toFloat()
                 }
@@ -238,8 +240,8 @@ fun ExpressiveCapsuleDock(
                     }
                 },
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shadowElevation = 6.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = dockOpacity),
+            shadowElevation = if (dockOpacity >= 0.99f) 6.dp else 0.dp,
             border = borderStroke
         ) {
             Row(
@@ -253,7 +255,7 @@ fun ExpressiveCapsuleDock(
 
                     val pillColor by animateColorAsState(
                         targetValue = if (isSelected) {
-                            MaterialTheme.colorScheme.primaryContainer
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f)
                         } else {
                             Color.Transparent
                         },
@@ -349,10 +351,12 @@ fun ExpressiveCapsuleDock(
 
             Box {
                 Surface(
-                    modifier = Modifier.size(62.dp),
+                    modifier = Modifier
+                        .size(62.dp)
+                        .liveDockBackdropBlur(CircleShape),
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shadowElevation = 6.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = dockOpacity),
+                    shadowElevation = if (dockOpacity >= 0.99f) 6.dp else 0.dp,
                     border = borderStroke
                 ) {
                     Box(

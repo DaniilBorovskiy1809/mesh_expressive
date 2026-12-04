@@ -83,8 +83,11 @@ class WidgetTickReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                WidgetUpdateManager.updateAllWidgets(context)
-                WidgetUpdateManager.scheduleNextTick(context)
+                runCatching {
+                    if (WidgetUpdateManager.hasAnyWidgetsPlaced(context)) {
+                        WidgetUpdateManager.updateAllWidgets(context)
+                    }
+                }
             } finally {
                 pendingResult.finish()
             }
@@ -96,6 +99,7 @@ object WidgetUpdateManager {
     private const val TICK_REQUEST_CODE = 44019
 
     suspend fun updateAllWidgets(context: Context) {
+        if (!runCatching { hasAnyWidgetsPlaced(context) }.getOrDefault(false)) return
         runCatching { ScheduleWidget().updateAll(context) }
         runCatching { MarksWidget().updateAll(context) }
         runCatching { HomeworkWidget().updateAll(context) }
@@ -103,7 +107,7 @@ object WidgetUpdateManager {
         runCatching { CountdownWidget().updateAll(context) }
         runCatching { DashboardWidget().updateAll(context) }
         runCatching { EventsAttendanceWidget().updateAll(context) }
-        scheduleNextTick(context)
+        runCatching { scheduleNextTick(context) }
     }
 
     fun triggerAsyncUpdate(context: Context) {
@@ -133,19 +137,57 @@ object WidgetUpdateManager {
 
     fun scheduleNextTick(context: Context) {
         val appContext = context.applicationContext
-        val snapshot = WidgetStateReader.read(appContext)
+        val nowMs = System.currentTimeMillis()
+        val snapshot = WidgetStateReader.read(appContext, nowMs)
         val tickMs = (SessionManager(appContext).widgetTickIntervalSec.coerceIn(30, 300)) * 1000L
         val intervalMs = when {
-            snapshot.schedule.currentLesson != null -> tickMs // Active lesson tick
-            snapshot.schedule.isBreak -> tickMs              // Active break tick
-            else -> 15 * 60_000L                             // Idle: 15 min
+            snapshot.schedule.currentLesson != null -> tickMs
+            snapshot.schedule.isBreak -> tickMs
+            else -> {
+                val nextStartMs = snapshot.schedule.nextLesson
+                    ?.takeIf { !snapshot.schedule.isShowingTomorrow }
+                    ?.let { parseTodayTimeMs(it.startTime, nowMs) }
+                val untilNext = if (nextStartMs != null && nextStartMs > nowMs) {
+                    (nextStartMs - nowMs).coerceAtLeast(30_000L)
+                } else {
+                    15 * 60_000L
+                }
+                minOf(15 * 60_000L, untilNext)
+            }
         }
         val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val intent = Intent(appContext, WidgetTickReceiver::class.java)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
             (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
         val pi = PendingIntent.getBroadcast(appContext, TICK_REQUEST_CODE, intent, flags)
-        val triggerAt = System.currentTimeMillis() + intervalMs
-        alarmManager.set(AlarmManager.RTC, triggerAt, pi)
+        val triggerAt = nowMs + intervalMs
+        runCatching {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarmManager.canScheduleExactAlarms() -> {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M -> {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                }
+                else -> {
+                    alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                }
+            }
+        }.onFailure {
+            alarmManager.set(AlarmManager.RTC, triggerAt, pi)
+        }
+    }
+
+    private fun parseTodayTimeMs(hhMm: String, nowMs: Long): Long? {
+        val parts = hhMm.trim().split(":")
+        val h = parts.getOrNull(0)?.toIntOrNull() ?: return null
+        val m = parts.getOrNull(1)?.take(2)?.toIntOrNull() ?: return null
+        return Calendar.getInstance().apply {
+            timeInMillis = nowMs
+            set(Calendar.HOUR_OF_DAY, h)
+            set(Calendar.MINUTE, m)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
     }
 }

@@ -64,6 +64,8 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainerLowest = MdSurfaceContainerLowestDark
 )
 
+val LocalIsDarkTheme = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 @Composable
 fun MeshExpressiveTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -168,7 +170,8 @@ fun MeshExpressiveTheme(
 
     @Suppress("DEPRECATION")
     androidx.compose.runtime.CompositionLocalProvider(
-        androidx.compose.material.ripple.LocalRippleTheme provides customRippleTheme
+        androidx.compose.material.ripple.LocalRippleTheme provides customRippleTheme,
+        LocalIsDarkTheme provides darkTheme
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

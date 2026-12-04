@@ -198,6 +198,9 @@ class MeshMainViewModel(
     val eventsFeed: StateFlow<List<ru.mesh.expressive.data.model.FeedEventItem>> = repository.eventsFeed
     val isEventsFeedLoading: StateFlow<Boolean> = repository.isEventsFeedLoading
 
+    private val _hasUnreadEvents = MutableStateFlow(false)
+    val hasUnreadEvents: StateFlow<Boolean> = _hasUnreadEvents.asStateFlow()
+
     private val _accentPresetId = MutableStateFlow(sessionManager.accentPresetId)
     val accentPresetId: StateFlow<String> = _accentPresetId.asStateFlow()
 
@@ -222,6 +225,9 @@ class MeshMainViewModel(
     private val _cardOpacity = MutableStateFlow(sessionManager.cardOpacity)
     val cardOpacity: StateFlow<Float> = _cardOpacity.asStateFlow()
 
+    private val _dockOpacity = MutableStateFlow(sessionManager.dockOpacity)
+    val dockOpacity: StateFlow<Float> = _dockOpacity.asStateFlow()
+
     val isCollegeRegion: StateFlow<Boolean> = RegionRegistry.activeRegionFlow
         .map { it.isCollege }
         .stateIn(
@@ -245,6 +251,9 @@ class MeshMainViewModel(
 
     private val _drawerVisibleTabs = MutableStateFlow(parseDrawerVisibleTabs(sessionManager.drawerVisibleTabs))
     val drawerVisibleTabs: StateFlow<Set<MainTab>> = _drawerVisibleTabs.asStateFlow()
+
+    private val _menuStyle = MutableStateFlow(sessionManager.menuStyle)
+    val menuStyle: StateFlow<String> = _menuStyle.asStateFlow()
 
     private val _rawDashboardBlocks = MutableStateFlow(parseDashboardBlocks(sessionManager.dashboardBlocksOrder))
     val dashboardBlocks: StateFlow<List<DashboardBlockType>> = combine(_rawDashboardBlocks, isCollegeRegion) { custom, isCollege ->
@@ -300,6 +309,24 @@ class MeshMainViewModel(
 
     private val _studyPeriodMode = MutableStateFlow(sessionManager.studyPeriodMode)
     val studyPeriodMode: StateFlow<String> = _studyPeriodMode.asStateFlow()
+
+    private val _dashboardGpaScope = MutableStateFlow(sessionManager.dashboardGpaScope)
+    val dashboardGpaScope: StateFlow<String> = _dashboardGpaScope.asStateFlow()
+
+    private val _showScheduleRoom = MutableStateFlow(sessionManager.showScheduleRoom)
+    val showScheduleRoom: StateFlow<Boolean> = _showScheduleRoom.asStateFlow()
+
+    private val _showScheduleReplacement = MutableStateFlow(sessionManager.showScheduleReplacement)
+    val showScheduleReplacement: StateFlow<Boolean> = _showScheduleReplacement.asStateFlow()
+
+    private val _showCollegeIcons = MutableStateFlow(sessionManager.showCollegeIcons)
+    val showCollegeIcons: StateFlow<Boolean> = _showCollegeIcons.asStateFlow()
+
+    private val _showScheduleTeacher = MutableStateFlow(sessionManager.showScheduleTeacher)
+    val showScheduleTeacher: StateFlow<Boolean> = _showScheduleTeacher.asStateFlow()
+
+    private val _widgetShowRoom = MutableStateFlow(sessionManager.widgetShowRoom)
+    val widgetShowRoom: StateFlow<Boolean> = _widgetShowRoom.asStateFlow()
 
     private val _isSnowEnabled = MutableStateFlow(sessionManager.isSnowEnabled)
     val isSnowEnabled: StateFlow<Boolean> = _isSnowEnabled.asStateFlow()
@@ -518,7 +545,8 @@ class MeshMainViewModel(
         _studyPeriodMode,
         _showWeightedGpa,
         periodsSchedules,
-        corePeriods
+        corePeriods,
+        _dashboardGpaScope
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val subjects = values[0] as List<SubjectSummary>
@@ -529,8 +557,29 @@ class MeshMainViewModel(
         val schedules = values[4] as List<PeriodScheduleItemDTO>
         @Suppress("UNCHECKED_CAST")
         val core = values[5] as List<CorePeriodItemDTO>
+        val gpaScope = values[6] as String
 
-        if (periodMode != "AUTO" && subjects.isNotEmpty()) {
+        if (gpaScope == "MONTH" && subjects.isNotEmpty()) {
+            val monthAgoStr = java.time.LocalDate.now().minusDays(30).toString()
+            val monthAvgs = subjects.mapNotNull { subj ->
+                val valid = subj.marks.filter { m ->
+                    val d = m.date.take(10)
+                    d.length == 10 && d >= monthAgoStr && m.effectiveValue in 1..5
+                }
+                if (valid.isEmpty()) return@mapNotNull null
+                if (weighted) {
+                    val sumW = valid.sumOf { it.weight.coerceAtLeast(1.0) }
+                    if (sumW > 0.0) valid.sumOf { it.effectiveValue * it.weight.coerceAtLeast(1.0) } / sumW else null
+                } else {
+                    valid.map { it.effectiveValue.toDouble() }.average()
+                }
+            }.filter { it > 0.0 }
+            if (monthAvgs.isNotEmpty()) {
+                return@combine monthAvgs.average()
+            }
+        }
+
+        if (gpaScope != "YEAR" && subjects.isNotEmpty()) {
             val periods = ru.mesh.expressive.util.DateUtils.resolveStudyPeriods(
                 periodsSchedules = schedules,
                 subjectSummaries = subjects,
@@ -915,6 +964,11 @@ class MeshMainViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            eventsFeed.collect { list ->
+                updateUnreadEventsState(list)
+            }
+        }
         if (sessionManager.isLoggedIn) {
             refreshData()
         }
@@ -1080,6 +1134,8 @@ class MeshMainViewModel(
                 loadCollegeStudentCard()
             } else if (tab == MainTab.CIRCLES && !isCircleSearching.value) {
                 refreshCircles()
+            } else if (tab == MainTab.EVENTS_FEED) {
+                markEventsFeedAsRead()
             }
         }
     }
@@ -1420,6 +1476,12 @@ class MeshMainViewModel(
         _dockStyle.value = normalized
     }
 
+    fun setMenuStyle(style: String) {
+        val normalized = if (style == "OLD") "OLD" else "NEW"
+        sessionManager.menuStyle = normalized
+        _menuStyle.value = normalized
+    }
+
     fun setDockRightAction(action: String) {
         val normalized = when (action) {
             "SETTINGS", "SEARCH", "DRAWER", "NONE" -> action
@@ -1503,6 +1565,12 @@ class MeshMainViewModel(
         val clamped = alpha.coerceIn(0.35f, 1f)
         sessionManager.cardOpacity = clamped
         _cardOpacity.value = clamped
+    }
+
+    fun setDockOpacity(alpha: Float) {
+        val clamped = alpha.coerceIn(0.35f, 1f)
+        sessionManager.dockOpacity = clamped
+        _dockOpacity.value = clamped
     }
 
     fun setDockTabs(tabs: List<MainTab>) {
@@ -1824,7 +1892,12 @@ class MeshMainViewModel(
             SettingEntry("cfg_theme", "Тема и цвета", "Оформление, Monet, акцентная палитра", "APPEARANCE"),
             SettingEntry("cfg_wallpaper", "Обои и прозрачность", "Фон экрана, затемнение, размытие, плашки", "APPEARANCE"),
             SettingEntry("cfg_dock", "Нижняя панель (Dock)", "Стиль панели, вкладки, кнопка действия", "APPEARANCE"),
-            SettingEntry("cfg_drawer", "Боковое меню", "Скрытие и показ разделов меню", "APPEARANCE"),
+            SettingEntry(
+                "cfg_drawer",
+                if (_menuStyle.value != "OLD") "Верхнее меню" else "Боковое меню",
+                "Стиль, скрытие и показ разделов меню",
+                "APPEARANCE"
+            ),
             SettingEntry("cfg_notify", "Уведомления об оценках", "Новые оценки, точки, дни рождения", "NOTIFICATIONS"),
             SettingEntry("cfg_gpa", "Средний балл и округление", "Пороги оценок, цель GPA, взвешенный балл", "STUDY"),
             SettingEntry("cfg_updates", "Обновления приложения", "Проверка новой версии на GitHub", "GENERAL")
@@ -2029,6 +2102,37 @@ class MeshMainViewModel(
         _studyPeriodMode.value = mode
     }
 
+    fun setDashboardGpaScope(scope: String) {
+        sessionManager.dashboardGpaScope = scope
+        _dashboardGpaScope.value = scope
+    }
+
+    fun toggleShowScheduleRoom(enabled: Boolean) {
+        sessionManager.showScheduleRoom = enabled
+        _showScheduleRoom.value = enabled
+    }
+
+    fun toggleShowScheduleReplacement(enabled: Boolean) {
+        sessionManager.showScheduleReplacement = enabled
+        _showScheduleReplacement.value = enabled
+    }
+
+    fun toggleShowCollegeIcons(enabled: Boolean) {
+        sessionManager.showCollegeIcons = enabled
+        _showCollegeIcons.value = enabled
+    }
+
+    fun toggleShowScheduleTeacher(enabled: Boolean) {
+        sessionManager.showScheduleTeacher = enabled
+        _showScheduleTeacher.value = enabled
+    }
+
+    fun toggleWidgetShowRoom(enabled: Boolean, context: android.content.Context) {
+        sessionManager.widgetShowRoom = enabled
+        _widgetShowRoom.value = enabled
+        ru.mesh.expressive.ui.widgets.WidgetUpdateManager.triggerAsyncUpdate(context)
+    }
+
     fun toggleSnowEnabled(enabled: Boolean) {
         sessionManager.isSnowEnabled = enabled
         _isSnowEnabled.value = enabled
@@ -2145,6 +2249,9 @@ class MeshMainViewModel(
                 }
                 if (_currentTab.value == MainTab.WORKBOOK || workbookState.value.subjects.isNotEmpty()) {
                     repository.fetchWorkbookOverview(forceRefresh = force)
+                }
+                launch {
+                    repository.refreshEventsFeed()
                 }
             } catch (_: Exception) {
             } finally {
@@ -2628,16 +2735,29 @@ class MeshMainViewModel(
     fun uploadHomeworkAttachment(homeworkEntryStudentId: Long, fileUri: android.net.Uri, context: android.content.Context) {
         viewModelScope.launch {
             _isAttachmentUploading.value = true
-            repository.uploadHomeworkAttachment(homeworkEntryStudentId, fileUri, context)
+            val ok = repository.uploadHomeworkAttachment(homeworkEntryStudentId, fileUri, context)
             _isAttachmentUploading.value = false
-            _selectedHomeworkForDetails.value = homeworkList.value.find { it.homeworkEntryStudentId == homeworkEntryStudentId }
+            val updated = homeworkList.value
+                .find { it.homeworkEntryStudentId == homeworkEntryStudentId }
+            if (updated != null) {
+                _selectedHomeworkForDetails.value = updated
+            }
+            android.widget.Toast.makeText(
+                context,
+                if (ok) "Файл прикреплен к ДЗ" else "Не удалось прикрепить файл",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
     fun deleteHomeworkAttachment(homeworkEntryStudentId: Long, fileId: Long) {
         viewModelScope.launch {
             repository.deleteHomeworkAttachment(homeworkEntryStudentId, fileId)
-            _selectedHomeworkForDetails.value = homeworkList.value.find { it.homeworkEntryStudentId == homeworkEntryStudentId }
+            val updated = homeworkList.value
+                .find { it.homeworkEntryStudentId == homeworkEntryStudentId }
+            if (updated != null) {
+                _selectedHomeworkForDetails.value = updated
+            }
         }
     }
 
@@ -2662,6 +2782,25 @@ class MeshMainViewModel(
         viewModelScope.launch {
             repository.refreshEventsFeed()
         }
+    }
+
+    private fun updateUnreadEventsState(list: List<ru.mesh.expressive.data.model.FeedEventItem> = eventsFeed.value) {
+        if (_currentTab.value == MainTab.EVENTS_FEED) {
+            markEventsFeedAsRead(list)
+            return
+        }
+        val seen = sessionManager.eventsFeedSeenIds
+        _hasUnreadEvents.value = list.any { it.id.isNotBlank() && it.id !in seen }
+    }
+
+    fun markEventsFeedAsRead(list: List<ru.mesh.expressive.data.model.FeedEventItem> = eventsFeed.value) {
+        val ids = list.mapNotNull { item -> item.id.takeIf { it.isNotBlank() } }
+        if (ids.isNotEmpty()) {
+            val updated = sessionManager.eventsFeedSeenIds.toMutableSet()
+            updated.addAll(ids)
+            sessionManager.eventsFeedSeenIds = updated
+        }
+        _hasUnreadEvents.value = false
     }
 
     fun setEventsFeedPlacement(placement: String) {

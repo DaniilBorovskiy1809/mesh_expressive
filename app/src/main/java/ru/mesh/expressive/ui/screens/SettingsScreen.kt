@@ -1,6 +1,7 @@
 package ru.mesh.expressive.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -100,6 +101,7 @@ fun SettingsScreen(
     val notifyConfig by viewModel.marksNotifyConfig.collectAsState()
     val dockStyle by viewModel.dockStyle.collectAsState()
     val dockRightAction by viewModel.dockRightAction.collectAsState()
+    val menuStyle by viewModel.menuStyle.collectAsState()
     val searchPlacement by viewModel.searchPlacement.collectAsState()
     val eventsFeedPlacement by viewModel.eventsFeedPlacement.collectAsState()
     val accentPresetId by viewModel.accentPresetId.collectAsState()
@@ -111,6 +113,7 @@ fun SettingsScreen(
     val wallpaperBlur by viewModel.wallpaperBlur.collectAsState()
     val isTranslucentCards by viewModel.isTranslucentCards.collectAsState()
     val cardOpacity by viewModel.cardOpacity.collectAsState()
+    val dockOpacity by viewModel.dockOpacity.collectAsState()
     val dockTabs by viewModel.dockTabs.collectAsState()
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
@@ -473,6 +476,7 @@ fun SettingsScreen(
                         blur = wallpaperBlur,
                         translucentCards = isTranslucentCards,
                         cardOpacity = cardOpacity,
+                        dockOpacity = dockOpacity,
                         onPickWallpaper = { wallpaperPicker.launch("image/*") },
                         onRemoveWallpaper = {
                             if (themeReveal != null) {
@@ -484,7 +488,8 @@ fun SettingsScreen(
                         onDimChange = { viewModel.setWallpaperDim(it) },
                         onBlurChange = { viewModel.setWallpaperBlur(it) },
                         onToggleTranslucent = { viewModel.toggleTranslucentCards(it) },
-                        onCardOpacityChange = { viewModel.setCardOpacity(it) }
+                        onCardOpacityChange = { viewModel.setCardOpacity(it) },
+                        onDockOpacityChange = { viewModel.setDockOpacity(it) }
                     )
                 }
                 ExpressiveSegmentedCard(index = 4, count = 8) {
@@ -529,7 +534,9 @@ fun SettingsScreen(
                         searchPlacement = searchPlacement,
                         onSelectSearchPlacement = { viewModel.setSearchPlacement(it) },
                         eventsFeedPlacement = eventsFeedPlacement,
-                        onSelectEventsFeedPlacement = { viewModel.setEventsFeedPlacement(it) }
+                        onSelectEventsFeedPlacement = { viewModel.setEventsFeedPlacement(it) },
+                        menuStyle = menuStyle,
+                        onSelectMenuStyle = { viewModel.setMenuStyle(it) }
                     )
                 }
                 ExpressiveSegmentedCard(index = 1, count = 5) {
@@ -540,11 +547,16 @@ fun SettingsScreen(
                         onClick = { showDockTabsDialog = true }
                     )
                 }
+                val isTopMenu = menuStyle != "OLD"
                 ExpressiveSegmentedCard(index = 2, count = 5, highlighted = highlightedSettingKey == "cfg_drawer") {
                     SettingsActionRow(
                         icon = Icons.AutoMirrored.Rounded.MenuOpen,
-                        title = "Разделы бокового меню",
-                        subtitle = "Видимость дополнительных экранов в меню",
+                        title = if (isTopMenu) "Разделы верхнего меню" else "Разделы бокового меню",
+                        subtitle = if (isTopMenu) {
+                            "Видимость и стиль верхнего меню (плитки сверху)"
+                        } else {
+                            "Видимость и стиль бокового меню"
+                        },
                         onClick = { showDrawerVisibilityDialog = true }
                     )
                 }
@@ -591,9 +603,19 @@ fun SettingsScreen(
         if (selectedSettingsTab.first == "STUDY") {
         // Section: Расписание и Домашние задания
         item {
+            var showScheduleDisplaySheet by remember { mutableStateOf(false) }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsSectionHeader("Расписание и Задания")
-                ExpressiveSegmentedCard(index = 0, count = 4, highlighted = highlightedSettingKey == "cfg_dock") {
+                ExpressiveSegmentedCard(index = 0, count = 5, highlighted = highlightedSettingKey == "cfg_dock") {
+                    SettingsActionRow(
+                        icon = Icons.Rounded.Tune,
+                        title = "Отображение расписания",
+                        subtitle = "Кабинеты, замены, иконки колледжей, виджеты",
+                        accentIcon = true,
+                        onClick = { showScheduleDisplaySheet = true }
+                    )
+                }
+                ExpressiveSegmentedCard(index = 1, count = 5) {
                     SettingsToggleRow(
                         icon = Icons.Rounded.ViewAgenda,
                         title = "Компактный вид расписания",
@@ -602,7 +624,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleCompactSchedule(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 1, count = 4) {
+                ExpressiveSegmentedCard(index = 2, count = 5) {
                     SettingsToggleRow(
                         icon = Icons.Rounded.EventBusy,
                         title = "Скрывать пустые дни",
@@ -611,7 +633,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleHideEmptyScheduleDays(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 2, count = 4, highlighted = highlightedSettingKey == "cfg_drawer") {
+                ExpressiveSegmentedCard(index = 3, count = 5, highlighted = highlightedSettingKey == "cfg_drawer") {
                     SettingsToggleRow(
                         icon = Icons.Rounded.FilterListOff,
                         title = "Скрывать кружки и внеурочку",
@@ -620,7 +642,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleHideExtraActivities(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 3, count = 4) {
+                ExpressiveSegmentedCard(index = 4, count = 5) {
                     SettingsToggleRow(
                         icon = Icons.Rounded.CheckCircleOutline,
                         title = "Скрывать сделанную домашку",
@@ -629,6 +651,12 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleHideCompletedHomework(it) }
                     )
                 }
+            }
+            if (showScheduleDisplaySheet) {
+                ru.mesh.expressive.ui.components.ScheduleDisplaySettingsSheet(
+                    viewModel = viewModel,
+                    onDismiss = { showScheduleDisplaySheet = false }
+                )
             }
         }
 
@@ -651,9 +679,10 @@ fun SettingsScreen(
 
         // 4. Section: Оценки и Успеваемость
         item {
+            val dashboardGpaScope by viewModel.dashboardGpaScope.collectAsState()
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsSectionHeader("Оценки и Цели успеваемости")
-                ExpressiveSegmentedCard(index = 0, count = 3, highlighted = highlightedSettingKey == "cfg_gpa") {
+                ExpressiveSegmentedCard(index = 0, count = 4, highlighted = highlightedSettingKey == "cfg_gpa") {
                     SettingsToggleRow(
                         icon = Icons.Rounded.Calculate,
                         title = "Средневзвешенный балл",
@@ -663,7 +692,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleShowWeightedGpa(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 1, count = 3) {
+                ExpressiveSegmentedCard(index = 1, count = 4) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SettingsIconBadge(icon = Icons.Rounded.CalendarMonth)
                         Spacer(modifier = Modifier.width(14.dp))
@@ -691,7 +720,32 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                ExpressiveSegmentedCard(index = 2, count = 3) {
+                ExpressiveSegmentedCard(index = 2, count = 4) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SettingsIconBadge(icon = Icons.Rounded.TrendingUp)
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text("Средний балл на главной", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("За текущий триместр/четверть или за весь год", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    val gpaScopeOptions = remember {
+                        listOf(
+                            "PERIOD" to "Период",
+                            "MONTH" to "Месяц",
+                            "YEAR" to "За год"
+                        )
+                    }
+                    val selectedScope = gpaScopeOptions.find { it.first == dashboardGpaScope } ?: gpaScopeOptions.first()
+                    ru.mesh.expressive.ui.components.M3ConnectedButtonGroup(
+                        items = gpaScopeOptions,
+                        selectedItem = selectedScope,
+                        onItemSelected = { viewModel.setDashboardGpaScope(it.first) },
+                        label = { it.second },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                ExpressiveSegmentedCard(index = 3, count = 4) {
                     GpaTargetScoreContent(
                         gpaTargetScore = gpaTargetScore,
                         onValueChange = { viewModel.setGpaTargetScore(it) },
@@ -1262,7 +1316,9 @@ fun SettingsScreen(
             onToggleTab = { tab, visible ->
                 viewModel.toggleDrawerTabVisibility(tab, visible)
             },
-            onDismiss = { showDrawerVisibilityDialog = false }
+            onDismiss = { showDrawerVisibilityDialog = false },
+            menuStyle = menuStyle,
+            onSelectMenuStyle = { viewModel.setMenuStyle(it) }
         )
     }
 
@@ -1520,11 +1576,13 @@ internal fun ExpressiveSegmentedCard(
     highlighted: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val cardShape = segmentedItemShape(index, count)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .cardBackdropBlur(cardShape)
             .searchHighlight(highlighted, cornerRadius = 18.dp),
-        shape = segmentedItemShape(index, count),
+        shape = cardShape,
         color = containerColor
     ) {
         Column(

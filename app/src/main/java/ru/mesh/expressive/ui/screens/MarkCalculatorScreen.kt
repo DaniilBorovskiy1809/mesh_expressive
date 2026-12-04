@@ -90,7 +90,7 @@ fun MarkCalculatorContent(
     onResetLimitsToServer: () -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
 
     var showWeighted by remember(subject.subjectId, initialWeighted) {
         mutableStateOf(initialWeighted)
@@ -670,6 +670,7 @@ private fun ThresholdProgressTrack(
     barColor: Color,
     trackColor: Color
 ) {
+    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(
             modifier = Modifier
@@ -697,15 +698,15 @@ private fun ThresholdProgressTrack(
                 )
             }
 
-            listOf(limits.three, limits.four, limits.five).forEach { t ->
-                val tx = (((t - 2.0) / 3.0).coerceIn(0.0, 1.0).toFloat()) * size.width
-                drawLine(
-                    color = Color.White.copy(alpha = 0.65f),
-                    start = Offset(tx, 0f),
-                    end = Offset(tx, size.height),
-                    strokeWidth = 2.dp.toPx()
-                )
-            }
+                listOf(limits.three, limits.four, limits.five).forEach { t ->
+                    val tx = (((t - 2.0) / 3.0).coerceIn(0.0, 1.0).toFloat()) * size.width
+                    drawLine(
+                        color = dividerColor,
+                        start = Offset(tx, 0f),
+                        end = Offset(tx, size.height),
+                        strokeWidth = 2.dp.toPx()
+                    )
+                }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -830,7 +831,7 @@ private fun ExistingMarkEditDialog(
     onToggleExclude: () -> Unit,
     onRestore: () -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val title = when {
         item.isPointLike && item.original.isPointExpired -> "Просроченная точка (вес x${item.original.weight.toInt()})"
         item.isPointLike -> "Активная точка (вес x${item.original.weight.toInt()})"

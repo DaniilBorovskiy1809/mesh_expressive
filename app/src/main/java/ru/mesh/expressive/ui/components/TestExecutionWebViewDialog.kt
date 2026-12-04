@@ -1518,9 +1518,17 @@ private fun buildCdzExtractionJs(nonce: String): String {
 
             var imageRegistry = [];
             var imageMap = {};
+            function isIgnoredImageUrl(u) {
+                if (!u) return true;
+                var low = String(u).toLowerCase();
+                if (low.indexOf('data:image/svg') === 0) return true;
+                if (/\.svg(\?|#|$)/.test(low)) return true;
+                if (/(avatar|favicon|logo|sprite|\/icons\/|userpic|profile[-_]?pic)/.test(low)) return true;
+                return false;
+            }
             function registerImage(rawUrl, taskNum) {
                 var abs = resolveUrl(rawUrl);
-                if (!abs) return '';
+                if (!abs || isIgnoredImageUrl(abs)) return '';
                 if (!imageMap[abs]) {
                     var idx = imageRegistry.length + 1;
                     imageMap[abs] = { url: abs, index: idx, tag: 'Изображение ' + idx, tasks: [] };
@@ -2031,6 +2039,23 @@ private fun buildCdzExtractionJs(nonce: String): String {
             }
 
             if (tasks.length === 0) {
+                function isUiChromeImage(im) {
+                    if (!im) return true;
+                    if (im.closest && im.closest('header, nav, aside, footer, [role="banner"], [role="navigation"], [class*="avatar"], [class*="Avatar"], [class*="profile"], [class*="Profile"], [class*="header"], [class*="Header"], [class*="menu"], [class*="Menu"], [class*="toolbar"], [class*="Toolbar"], [class*="icon"], [class*="Icon"], [class*="logo"], [class*="Logo"]')) {
+                        return true;
+                    }
+                    var alt = (im.alt || '').toLowerCase();
+                    if (/(аватар|avatar|профил|logo|логотип|иконк)/.test(alt)) return true;
+                    return false;
+                }
+                var docs = [document];
+                try {
+                    for (var cw = 0; cw < candidateWindows.length; cw++) {
+                        if (candidateWindows[cw] && candidateWindows[cw].document && docs.indexOf(candidateWindows[cw].document) === -1) {
+                            docs.push(candidateWindows[cw].document);
+                        }
+                    }
+                } catch (e) {}
                 var selectors = [
                     '[data-testid*="question"]',
                     '[data-testid*="task"]',
@@ -2040,11 +2065,13 @@ private fun buildCdzExtractionJs(nonce: String): String {
                     '[class*="TaskItem"]'
                 ];
                 var nodes = [];
-                for (var si = 0; si < selectors.length; si++) {
-                    var found = document.querySelectorAll(selectors[si]);
-                    if (found && found.length > 0) {
-                        nodes = Array.from(found);
-                        break;
+                for (var dIdx = 0; dIdx < docs.length && nodes.length === 0; dIdx++) {
+                    for (var si = 0; si < selectors.length; si++) {
+                        var found = docs[dIdx].querySelectorAll(selectors[si]);
+                        if (found && found.length > 0) {
+                            nodes = Array.from(found);
+                            break;
+                        }
                     }
                 }
                 if (nodes.length > 0) {
@@ -2061,7 +2088,7 @@ private fun buildCdzExtractionJs(nonce: String): String {
                         var tags = [];
                         for (var ii = 0; ii < imgs.length; ii++) {
                             var im = imgs[ii];
-                            if (im.naturalWidth >= 32 || im.width >= 32) {
+                            if (!isUiChromeImage(im) && (im.naturalWidth >= 64 && im.naturalHeight >= 48)) {
                                 var tg = registerImage(im.currentSrc || im.src, idx + 1);
                                 if (tg && tags.indexOf(tg) === -1) tags.push(tg);
                             }
@@ -2074,11 +2101,13 @@ private fun buildCdzExtractionJs(nonce: String): String {
                         }
                     });
                 } else {
-                    var allDomImgs = document.querySelectorAll('img');
-                    for (var di = 0; di < allDomImgs.length; di++) {
-                        var dim = allDomImgs[di];
-                        if ((dim.naturalWidth >= 64 && dim.naturalHeight >= 64) && dim.src) {
-                            registerImage(dim.currentSrc || dim.src, 1);
+                    for (var dIdx2 = 0; dIdx2 < docs.length; dIdx2++) {
+                        var allDomImgs = docs[dIdx2].querySelectorAll('img');
+                        for (var di = 0; di < allDomImgs.length; di++) {
+                            var dim = allDomImgs[di];
+                            if (!isUiChromeImage(dim) && (dim.naturalWidth >= 100 && dim.naturalHeight >= 80) && dim.src) {
+                                registerImage(dim.currentSrc || dim.src, 1);
+                            }
                         }
                     }
                 }

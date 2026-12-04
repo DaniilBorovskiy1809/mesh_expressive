@@ -19,6 +19,7 @@ class MeshApplication : Application() {
         if (sessionManager.bypassVpnForNetwork) {
             bindPhysicalNetwork(this)
         }
+        ru.mesh.expressive.ui.widgets.WidgetUpdateManager.triggerAsyncUpdate(this)
     }
 
     private fun installCrashLogger() {

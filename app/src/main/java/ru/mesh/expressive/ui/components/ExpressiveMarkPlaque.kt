@@ -188,7 +188,7 @@ fun ExpressiveMarkPlaque(
     val coroutineScope = rememberCoroutineScope()
     val scaleAnim = remember { Animatable(1f) }
 
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val isPt = mark.isPoint || !mark.pointDate.isNullOrBlank() || mark.rawValue.endsWith(".") || mark.rawValue == "."
     val isExpired = mark.isPointExpired
     val effVal = mark.effectiveValue

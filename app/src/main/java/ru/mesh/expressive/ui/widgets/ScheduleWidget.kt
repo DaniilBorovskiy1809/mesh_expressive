@@ -53,6 +53,20 @@ class ScheduleWidget : GlanceAppWidget() {
 
 class ScheduleWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ScheduleWidget()
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        runCatching { WidgetUpdateManager.scheduleNextTick(context) }
+    }
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: android.appwidget.AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        runCatching { WidgetUpdateManager.scheduleNextTick(context) }
+    }
 }
 
 @Composable
@@ -244,8 +258,9 @@ private fun ScheduleWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                                     modifier = GlanceModifier.defaultWeight()
                                 )
                                 Spacer(GlanceModifier.width(4.dp))
+                                val room = if (snapshot.showRoom) item.room.takeIf { it.isNotBlank() }?.let { " · к.$it" }.orEmpty() else ""
                                 Text(
-                                    text = item.startTime,
+                                    text = "${item.startTime}$room",
                                     style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp)
                                 )
                             }
@@ -354,8 +369,9 @@ private fun ScheduleWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                                     modifier = GlanceModifier.defaultWeight()
                                 )
                                 Spacer(GlanceModifier.width(4.dp))
+                                val room = if (snapshot.showRoom) item.room.takeIf { it.isNotBlank() }?.let { " · к.$it" }.orEmpty() else ""
                                 Text(
-                                    text = item.startTime,
+                                    text = "${item.startTime}$room",
                                     style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp)
                                 )
                             }

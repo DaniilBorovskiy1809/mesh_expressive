@@ -128,12 +128,12 @@ object MarksNotificationManager {
 
     private fun isOlderThanDays(isoDate: String?, days: Long): Boolean {
         val raw = isoDate?.substringBefore("T")?.trim().orEmpty()
-        if (raw.length < 10) return false
+        if (raw.length < 10) return true
         return try {
             val d = java.time.LocalDate.parse(raw.take(10))
             d.isBefore(java.time.LocalDate.now().minusDays(days))
         } catch (_: Exception) {
-            false
+            true
         }
     }
 
@@ -406,7 +406,7 @@ object MarksNotificationManager {
         sessionManager: SessionManager,
         oldSummaries: List<SubjectSummary>,
         newSummaries: List<SubjectSummary>
-    ) {
+    ) = synchronized(pollLock) {
         if (!sessionManager.marksNotifyEnabled) return
         if (!hasNotificationPermission(context)) return
         if (isQuietHoursNow(sessionManager)) return
@@ -481,10 +481,17 @@ object MarksNotificationManager {
                 } else {
                     // Проверка на исправление / изменение
                     val oldIsPt = oldMark.isPoint || !oldMark.pointDate.isNullOrBlank() || oldMark.rawValue.endsWith(".") || oldMark.rawValue == "."
-                    val changedVal = oldMark.value != mark.value || oldMark.rawValue != mark.rawValue || oldIsPt != isPt || (!oldMark.isPointCorrected && mark.isPointCorrected)
+                    val valueChanged = oldMark.value != mark.value || oldMark.rawValue != mark.rawValue
+                    val metaOnlyChanged = !valueChanged && (oldIsPt != isPt || (!oldMark.isPointCorrected && mark.isPointCorrected))
+                    val markDateStr = mark.date.ifBlank { mark.createdAt }
+                    val isOldMark = isOlderThanDays(markDateStr, 14)
+                    val changedVal = valueChanged || (metaOnlyChanged && !isOldMark)
                     if (changedVal && sessionManager.marksNotifyChanged) {
                         seen.add(diffStateKey)
                         seen.add(dayDedupKey)
+                        if (isOlderThanDays(markDateStr, 30)) {
+                            continue
+                        }
                         if (mark.value !in 2..5 || mark.value in allowedValues) {
                             val oldValStr = oldMark.rawValue.ifBlank { "${oldMark.value}" }
                             val title = "${newSubj.subject}: исправлено $oldValStr → $valStr"

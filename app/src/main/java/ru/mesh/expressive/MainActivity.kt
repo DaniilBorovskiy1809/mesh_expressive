@@ -28,6 +28,14 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import ru.mesh.expressive.ui.components.cardBackdropBlur
+import ru.mesh.expressive.ui.components.liveBackdropSource
+import ru.mesh.expressive.ui.components.liveDockBackdropBlur
+import ru.mesh.expressive.ui.components.pullDownTopMenuFromHeader
+import ru.mesh.expressive.ui.components.NavMenuEntry
+import ru.mesh.expressive.ui.components.NavMenuSection
+import ru.mesh.expressive.ui.components.TopPullNavigationMenu
+import ru.mesh.expressive.ui.components.rememberTopPullMenuState
 import androidx.compose.runtime.*
 import androidx.compose.foundation.border
 import androidx.compose.ui.Alignment
@@ -184,6 +192,13 @@ class MainActivity : ComponentActivity() {
             val wallpaperBlur by mainViewModel.wallpaperBlur.collectAsState()
             val isTranslucentCards by mainViewModel.isTranslucentCards.collectAsState()
             val cardOpacity by mainViewModel.cardOpacity.collectAsState()
+            val blurredWallpaperState = ru.mesh.expressive.ui.components.rememberBlurredWallpaperState(
+                wallpaperPath = wallpaperPath,
+                dimAlpha = wallpaperDim,
+                blurRadius = wallpaperBlur,
+                isDarkTheme = useDarkTheme
+            )
+            val liveBackdropBlurState = ru.mesh.expressive.ui.components.rememberLiveBackdropBlurState(wallpaperBlur)
 
             ru.mesh.expressive.ui.components.ThemeRevealHost {
                 MeshExpressiveTheme(
@@ -199,7 +214,9 @@ class MainActivity : ComponentActivity() {
                 ) {
                     CompositionLocalProvider(
                         ru.mesh.expressive.ui.components.LocalSpringPhysicsEnabled provides enableSpringPhysics,
-                        ru.mesh.expressive.ui.components.LocalHapticFeedbackEnabled provides hapticFeedbackEnabled
+                        ru.mesh.expressive.ui.components.LocalHapticFeedbackEnabled provides hapticFeedbackEnabled,
+                        ru.mesh.expressive.ui.components.LocalBlurredWallpaper provides blurredWallpaperState,
+                        ru.mesh.expressive.ui.components.LocalLiveBackdropBlur provides liveBackdropBlurState
                     ) {
                         Surface(
                             modifier = Modifier.fillMaxSize(),
@@ -268,7 +285,19 @@ fun MeshMainApp(
     val dockRightAction by viewModel.dockRightAction.collectAsState()
     val searchPlacement by viewModel.searchPlacement.collectAsState()
     val eventsFeedPlacement by viewModel.eventsFeedPlacement.collectAsState()
+    val hasUnreadEvents by viewModel.hasUnreadEvents.collectAsState()
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
+    val menuStyle by viewModel.menuStyle.collectAsState()
+    val isTopMenu = menuStyle != "OLD"
+    val topMenuState = rememberTopPullMenuState()
+    LaunchedEffect(isTopMenu) {
+        if (!isTopMenu && topMenuState.isVisible) {
+            topMenuState.close()
+        }
+        if (isTopMenu && drawerState.isOpen) {
+            drawerState.close()
+        }
+    }
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
     val cookieSessionLogin by viewModel.cookieSessionLogin.collectAsState()
     val dashboardBlocks by viewModel.dashboardBlocks.collectAsState()
@@ -299,7 +328,7 @@ fun MeshMainApp(
     }
 
     androidx.activity.compose.PredictiveBackHandler(
-        enabled = !isDashboardEditMode && (drawerState.isOpen || isGiftSendActive || isCalculatorActive || canNavigateBack)
+        enabled = !isDashboardEditMode && (drawerState.isOpen || topMenuState.isOpen || isGiftSendActive || isCalculatorActive || canNavigateBack)
     ) { progressFlow ->
         var startTouchY: Float? = null
         isBackCompleting = false
@@ -317,6 +346,12 @@ fun MeshMainApp(
                 commitBackAnim.snapTo(0f)
                 predictiveBackDyPx = 0f
                 coroutineScope.launch { drawerState.close() }
+            } else if (topMenuState.isOpen) {
+                isBackCompleting = false
+                predictiveBackAnim.snapTo(0f)
+                commitBackAnim.snapTo(0f)
+                predictiveBackDyPx = 0f
+                coroutineScope.launch { topMenuState.close() }
             } else {
                 isBackCompleting = true
                 frozenPrevTab = previousTab
@@ -626,7 +661,7 @@ fun MeshMainApp(
         Box(modifier = baseLayerModifier) {
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = !isScrubbing,
+            gesturesEnabled = !isScrubbing && !isTopMenu,
             scrimColor = if (isScrubbing) Color.Transparent else DrawerDefaults.scrimColor,
             drawerContent = {
                 ModalDrawerSheet(
@@ -917,11 +952,22 @@ fun MeshMainApp(
         Scaffold(
             topBar = {
                 if (currentTab != MainTab.AUTH) {
+                    val headerRampPx = with(density) { 44.dp.toPx() }
+                    val headerOverscrollPx = with(density) { 48.dp.toPx() }
                     Surface(
                         shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shadowElevation = 3.dp,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pullDownTopMenuFromHeader(
+                                enabled = isTopMenu && !isDashboardEditMode && !hasModalScreen,
+                                state = topMenuState,
+                                coroutineScope = coroutineScope,
+                                haptic = haptic,
+                                rampDistancePx = headerRampPx,
+                                maxOverscrollPx = headerOverscrollPx
+                            )
                     ) {
                         Box(modifier = Modifier.fillMaxWidth()) {
                             if (isSnowEnabled && (snowMode == ru.mesh.expressive.ui.components.SnowMode.HEADER || !snowOverCards)) {
@@ -935,7 +981,8 @@ fun MeshMainApp(
                                     modifier = Modifier.matchParentSize()
                                 )
                             }
-                            CenterAlignedTopAppBar(
+                            val headerIconTint = MaterialTheme.colorScheme.onSurface
+                        CenterAlignedTopAppBar(
                             title = {
                                 Text(
                                     text = when (currentTab) {
@@ -974,7 +1021,13 @@ fun MeshMainApp(
                                             .clip(CircleShape)
                                             .onGloballyPositioned { menuTargetRect = it.boundsInRoot() }
                                             .combinedClickable(
-                                                onClick = { coroutineScope.launch { drawerState.open() } },
+                                                onClick = {
+                                                    if (isTopMenu) {
+                                                        coroutineScope.launch { topMenuState.open() }
+                                                    } else {
+                                                        coroutineScope.launch { drawerState.open() }
+                                                    }
+                                                },
                                                 onLongClick = {
                                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                     showTopMenuContextMenu = true
@@ -982,13 +1035,19 @@ fun MeshMainApp(
                                             ),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Rounded.Menu, contentDescription = "Меню")
+                                        Icon(
+                                            Icons.Rounded.Menu,
+                                            contentDescription = "Меню",
+                                            tint = headerIconTint
+                                        )
                                         ru.mesh.expressive.ui.components.MenuButtonContextMenu(
                                             expanded = showTopMenuContextMenu,
                                             onDismiss = { showTopMenuContextMenu = false },
                                             onOpenDashboardSections = { viewModel.enterDashboardEditMode() },
                                             onOpenDockSettings = { showDockTabsDialog = true },
-                                            onOpenDrawerSettings = { showDrawerVisibilityDialog = true }
+                                            onOpenDrawerSettings = { showDrawerVisibilityDialog = true },
+                                            menuStyle = menuStyle,
+                                            onSelectMenuStyle = { viewModel.setMenuStyle(it) }
                                         )
                                     }
                                     if (searchPlacement == "HEADER_LEFT") {
@@ -998,14 +1057,21 @@ fun MeshMainApp(
                                                 isSearchOpen = true
                                             }
                                         ) {
-                                            Icon(Icons.Rounded.Search, contentDescription = "Поиск")
+                                            Icon(
+                                                Icons.Rounded.Search,
+                                                contentDescription = "Поиск",
+                                                tint = headerIconTint
+                                            )
                                         }
                                     }
                                     if (eventsFeedPlacement == "HEADER_LEFT") {
                                         IconButton(
                                             onClick = { viewModel.selectTab(MainTab.EVENTS_FEED) }
                                         ) {
-                                            Icon(Icons.Rounded.Notifications, contentDescription = "Лента событий")
+                                            HeaderNotificationsBellIcon(
+                                                hasUnread = hasUnreadEvents,
+                                                tint = headerIconTint
+                                            )
                                         }
                                     }
                                 }
@@ -1045,7 +1111,11 @@ fun MeshMainApp(
                                             isSearchOpen = true
                                         }
                                     ) {
-                                        Icon(Icons.Rounded.Search, contentDescription = "Поиск")
+                                        Icon(
+                                            Icons.Rounded.Search,
+                                            contentDescription = "Поиск",
+                                            tint = headerIconTint
+                                        )
                                     }
                                 }
 
@@ -1053,7 +1123,10 @@ fun MeshMainApp(
                                     IconButton(
                                         onClick = { viewModel.selectTab(MainTab.EVENTS_FEED) }
                                     ) {
-                                        Icon(Icons.Rounded.Notifications, contentDescription = "Лента событий")
+                                        HeaderNotificationsBellIcon(
+                                            hasUnread = hasUnreadEvents,
+                                            tint = headerIconTint
+                                        )
                                     }
                                 }
 
@@ -1095,7 +1168,9 @@ fun MeshMainApp(
                                 }
                             },
                             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                                containerColor = Color.Transparent
+                                containerColor = Color.Transparent,
+                                navigationIconContentColor = headerIconTint,
+                                actionIconContentColor = headerIconTint
                             )
                         )
                         }
@@ -1121,6 +1196,12 @@ fun MeshMainApp(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+                val liveBackdropState = ru.mesh.expressive.ui.components.LocalLiveBackdropBlur.current
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .liveBackdropSource(liveBackdropState)
+                ) {
                 if (currentTab in dockTabs) {
                     HorizontalPager(
                         state = pagerState,
@@ -1204,6 +1285,7 @@ fun MeshMainApp(
                             else -> {}
                         }
                     }
+                }
                 }
 
                 if (currentTab != MainTab.AUTH && !isDashboardEditMode) {
@@ -1293,11 +1375,13 @@ fun MeshMainApp(
                                 "DOCK" -> "SEARCH"
                                 else -> if (dockRightAction == "SEARCH") "NONE" else dockRightAction
                             }
+                            val dockOpacity by viewModel.dockOpacity.collectAsState()
                             ru.mesh.expressive.ui.components.ExpressiveCapsuleDock(
                                 currentTab = currentTab,
                                 tabs = dockTabs,
                                 onTabSelected = onDockTabSelected,
                                 rightAction = effectiveRightAction,
+                                dockOpacity = dockOpacity,
                                 onRightActionClick = {
                                     when (effectiveRightAction) {
                                         "SETTINGS" -> viewModel.selectTab(MainTab.SETTINGS)
@@ -1305,7 +1389,11 @@ fun MeshMainApp(
                                             searchQuery = ""
                                             isSearchOpen = true
                                         }
-                                        "DRAWER" -> coroutineScope.launch { drawerState.open() }
+                                        "DRAWER" -> if (isTopMenu) {
+                                            coroutineScope.launch { topMenuState.open() }
+                                        } else {
+                                            coroutineScope.launch { drawerState.open() }
+                                        }
                                     }
                                 },
                                 onRightActionLongClick = if (effectiveRightAction == "DRAWER") {
@@ -1318,17 +1406,21 @@ fun MeshMainApp(
                                             onDismiss = { showDockMenuContextMenu = false },
                                             onOpenDashboardSections = { viewModel.enterDashboardEditMode() },
                                             onOpenDockSettings = { showDockTabsDialog = true },
-                                            onOpenDrawerSettings = { showDrawerVisibilityDialog = true }
+                                            onOpenDrawerSettings = { showDrawerVisibilityDialog = true },
+                                            menuStyle = menuStyle,
+                                            onSelectMenuStyle = { viewModel.setMenuStyle(it) }
                                         )
                                     }
                                 },
                                 modifier = Modifier.onGloballyPositioned { dockTargetRect = it.boundsInRoot() }
                             )
                         } else {
+                            val dockOpacity by viewModel.dockOpacity.collectAsState()
                             ExpressiveFloatingDock(
                                 currentTab = currentTab,
                                 tabs = dockTabs,
                                 onTabSelected = onDockTabSelected,
+                                dockOpacity = dockOpacity,
                                 onSearchClick = if (searchPlacement == "DOCK") {
                                     {
                                         searchQuery = ""
@@ -1434,6 +1526,60 @@ fun MeshMainApp(
             }
         }
 
+        if (isTopMenu && currentTab != MainTab.AUTH) {
+            val topMenuSections = remember(
+                filteredCollegeServices,
+                filteredSchoolServices,
+                filteredAchievementServices,
+                filteredSystemServices
+            ) {
+                buildList {
+                    if (filteredCollegeServices.isNotEmpty()) {
+                        add(
+                            NavMenuSection(
+                                title = "КОЛЛЕДЖ",
+                                entries = filteredCollegeServices.map { NavMenuEntry(it.tab, it.label, it.icon) }
+                            )
+                        )
+                    }
+                    if (filteredSchoolServices.isNotEmpty()) {
+                        add(
+                            NavMenuSection(
+                                title = "ОБРАЗОВАНИЕ",
+                                entries = filteredSchoolServices.map { NavMenuEntry(it.tab, it.label, it.icon) }
+                            )
+                        )
+                    }
+                    if (filteredAchievementServices.isNotEmpty()) {
+                        add(
+                            NavMenuSection(
+                                title = "ДОСТИЖЕНИЯ",
+                                entries = filteredAchievementServices.map { NavMenuEntry(it.tab, it.label, it.icon) }
+                            )
+                        )
+                    }
+                    if (filteredSystemServices.isNotEmpty()) {
+                        add(
+                            NavMenuSection(
+                                title = "СИСТЕМА",
+                                entries = filteredSystemServices.map { NavMenuEntry(it.tab, it.label, it.icon) }
+                            )
+                        )
+                    }
+                }
+            }
+            TopPullNavigationMenu(
+                state = topMenuState,
+                profile = profile,
+                activeGpa = activeGpa,
+                currentTab = currentTab,
+                sections = topMenuSections,
+                onSelectTab = { viewModel.selectTab(it) },
+                onOpenSettings = { viewModel.selectTab(MainTab.SETTINGS) },
+                onOpenMenuConfig = { showDrawerVisibilityDialog = true }
+            )
+        }
+
         ru.mesh.expressive.ui.components.LessonDetailBottomSheet(viewModel = viewModel)
         ru.mesh.expressive.ui.components.MarkDetailBottomSheet(viewModel = viewModel)
         ru.mesh.expressive.ui.components.HomeworkDetailBottomSheet(viewModel = viewModel)
@@ -1444,6 +1590,7 @@ fun MeshMainApp(
                 menuRect = menuTargetRect,
                 profileRect = profileTargetRect,
                 dockRect = dockTargetRect,
+                isTopMenu = isTopMenu,
                 initialUpdatesEnabled = isAutoUpdatesAndCounterEnabled,
                 onUpdatesEnabledChange = { viewModel.toggleAutoUpdatesAndCounter(it) },
                 onDismiss = { viewModel.completeOnboardingGuide() }
@@ -1522,7 +1669,9 @@ fun MeshMainApp(
                 onToggleTab = { tab, visible ->
                     viewModel.toggleDrawerTabVisibility(tab, visible)
                 },
-                onDismiss = { showDrawerVisibilityDialog = false }
+                onDismiss = { showDrawerVisibilityDialog = false },
+                menuStyle = menuStyle,
+                onSelectMenuStyle = { viewModel.setMenuStyle(it) }
             )
         }
     }
@@ -1594,6 +1743,39 @@ private fun TabScreenContent(
 }
 
 @Composable
+private fun HeaderNotificationsBellIcon(
+    hasUnread: Boolean,
+    tint: Color
+) {
+    Box(contentAlignment = Alignment.Center) {
+        Icon(
+            imageVector = Icons.Rounded.Notifications,
+            contentDescription = "Лента событий",
+            tint = tint
+        )
+        AnimatedVisibility(
+            visible = hasUnread,
+            enter = fadeIn(tween(180)) + scaleIn(
+                initialScale = 0.4f,
+                animationSpec = spring(dampingRatio = 0.75f, stiffness = 450f)
+            ),
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.4f),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = (-1).dp, y = 1.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .background(MaterialTheme.colorScheme.surface, CircleShape)
+                    .padding(1.5.dp)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape)
+            )
+        }
+    }
+}
+
+@Composable
 fun DrawerMenuItem(
     icon: ImageVector,
     label: String,
@@ -1635,6 +1817,7 @@ fun ExpressiveFloatingDock(
     onTabSelected: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
     tabs: List<MainTab> = listOf(MainTab.DASHBOARD, MainTab.SCHEDULE, MainTab.HOMEWORK, MainTab.MARKS),
+    dockOpacity: Float = 1f,
     onSearchClick: (() -> Unit)? = null
 ) {
     val haptic = LocalHapticFeedback.current
@@ -1747,7 +1930,7 @@ fun ExpressiveFloatingDock(
                         targetValue = if (isSelected) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = dockOpacity)
                         },
                         animationSpec = colorSpring,
                         label = "dockBg_$index"
@@ -1791,11 +1974,15 @@ fun ExpressiveFloatingDock(
                                 scaleX = activeScale
                                 scaleY = activeScale
                             }
+                            .then(
+                                if (!isSelected) Modifier.liveDockBackdropBlur(segmentShape)
+                                else Modifier
+                            )
                             .clip(segmentShape)
                             .clickable { onTabSelected(tab) },
                         shape = segmentShape,
                         color = containerColor,
-                        shadowElevation = shadowElevation
+                        shadowElevation = if (dockOpacity >= 0.99f) shadowElevation else 0.dp
                     ) {
                         Box(
                             modifier = Modifier.fillMaxSize(),

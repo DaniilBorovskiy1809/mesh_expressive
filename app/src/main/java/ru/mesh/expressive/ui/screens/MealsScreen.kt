@@ -220,6 +220,81 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
             }
         }
 
+        // Заказанные обеды (предзаказы)
+        val preorders = meals.preorders.orEmpty()
+        if (preorders.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Заказанные обеды",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            items(preorders, key = { "${it.id}_${it.date}_${it.title}" }) { preorder ->
+                val dateFmt = if (preorder.date.length >= 10) {
+                    "${preorder.date.substring(8, 10)}.${preorder.date.substring(5, 7)}"
+                } else {
+                    preorder.date
+                }
+                val statusLabel = when (preorder.status) {
+                    1 -> "Собран"
+                    2 -> "Загружен"
+                    3 -> "Выдан"
+                    else -> "Заказан"
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = ExpressiveCardShape,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (dateFmt.isNotBlank()) "$dateFmt • ${preorder.title}" else preorder.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                shape = PillShape,
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = if (preorder.priceRub > 0.0) {
+                                        "$statusLabel • ${preorder.priceRub.toInt()} ₽"
+                                    } else {
+                                        statusLabel
+                                    },
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                        if (preorder.dishes.isNotEmpty()) {
+                            Text(
+                                text = preorder.dishes.joinToString(", "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Кнопка меню питания на сегодня
         item {
             FilledTonalButton(

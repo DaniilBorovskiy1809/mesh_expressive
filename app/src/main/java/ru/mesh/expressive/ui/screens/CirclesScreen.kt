@@ -798,7 +798,7 @@ private fun CircleDetailBottomSheet(
         sheetState = sheetState,
         windowInsets = WindowInsets(0, 0, 0, 0),
         shape = ExpressiveBottomSheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
     ) {
         Column(
             modifier = Modifier

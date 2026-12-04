@@ -343,7 +343,7 @@ fun WorkbookScreen(viewModel: MeshMainViewModel) {
             sheetState = sheetState,
             windowInsets = WindowInsets(0, 0, 0, 0),
             shape = ExpressiveBottomSheetShape,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
         ) {
             WorkbookWorkDetailContent(
                 subjectHint = activeRequest.subjectName,
@@ -667,7 +667,7 @@ private fun WorkbookActiveLessonCard(
     onDeleteFile: (StudentWorkAttachmentInfo) -> Unit,
     onPreviewFile: (StudentWorkAttachmentInfo) -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val status = lesson.timerStatus(nowMs)
     val remainingMs = lesson.remainingMs(nowMs)
     val timerText = WorkbookTimeUtils.formatRemainingTimer(remainingMs)
@@ -1458,7 +1458,7 @@ private fun WorkbookSubjectWorkRow(
 
 @Composable
 private fun WorkbookMarkBadgesRow(marks: List<WorkbookMarkItem>) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         marks.forEach { mark ->
             val primaryOrigin = mark.values.firstOrNull()?.gradeOrigin
@@ -1748,7 +1748,7 @@ internal fun WorkbookWorkDetailContent(
 
 @Composable
 private fun WorkbookDetailMarksSection(marks: List<WorkbookMarkItem>) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     WorkbookSectionLabel(title = "ОЦЕНКИ", count = marks.size)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         marks.forEachIndexed { idx, mark ->

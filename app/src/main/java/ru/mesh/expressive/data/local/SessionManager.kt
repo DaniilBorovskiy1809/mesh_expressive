@@ -466,6 +466,22 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("widget_show_room", true)
         set(value) = prefs.edit().putBoolean("widget_show_room", value).apply()
 
+    var showScheduleRoom: Boolean
+        get() = prefs.getBoolean("show_schedule_room", true)
+        set(value) = prefs.edit().putBoolean("show_schedule_room", value).apply()
+
+    var showScheduleReplacement: Boolean
+        get() = prefs.getBoolean("show_schedule_replacement", true)
+        set(value) = prefs.edit().putBoolean("show_schedule_replacement", value).apply()
+
+    var showCollegeIcons: Boolean
+        get() = prefs.getBoolean("show_college_icons", true)
+        set(value) = prefs.edit().putBoolean("show_college_icons", value).apply()
+
+    var showScheduleTeacher: Boolean
+        get() = prefs.getBoolean("show_schedule_teacher", true)
+        set(value) = prefs.edit().putBoolean("show_schedule_teacher", value).apply()
+
     var widgetHideBalance: Boolean
         get() = prefs.getBoolean("widget_hide_balance", false)
         set(value) = prefs.edit().putBoolean("widget_hide_balance", value).apply()
@@ -541,6 +557,10 @@ class SessionManager(context: Context) {
         get() = prefs.getFloat("card_opacity", 0.75f)
         set(value) = prefs.edit().putFloat("card_opacity", value).apply()
 
+    var dockOpacity: Float
+        get() = prefs.getFloat("dock_opacity", 1f)
+        set(value) = prefs.edit().putFloat("dock_opacity", value).apply()
+
     var dockTabsOrder: String
         get() = prefs.getString("dock_tabs_order", "DASHBOARD,SCHEDULE,HOMEWORK,MARKS")
             ?: "DASHBOARD,SCHEDULE,HOMEWORK,MARKS"
@@ -559,6 +579,10 @@ class SessionManager(context: Context) {
             "MEALS,MOSKVENOK,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,WORKBOOK,PORTFOLIO,GIFTS,RATING,SETTINGS"
         ) ?: "MEALS,MOSKVENOK,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,WORKBOOK,PORTFOLIO,GIFTS,RATING,SETTINGS"
         set(value) = prefs.edit().putString("drawer_visible_tabs", value).apply()
+
+    var menuStyle: String
+        get() = prefs.getString("menu_style", "NEW") ?: "NEW"
+        set(value) = prefs.edit().putString("menu_style", value).apply()
 
     var migratedSoftSkillsDrawerV1: Boolean
         get() = prefs.getBoolean("migrated_soft_skills_drawer_v1", false)
@@ -833,6 +857,10 @@ class SessionManager(context: Context) {
         get() = prefs.getInt("marks_notify_interval_min", 2)
         set(value) = prefs.edit().putInt("marks_notify_interval_min", value).apply()
 
+    var dashboardGpaScope: String
+        get() = prefs.getString("dashboard_gpa_scope", "PERIOD") ?: "PERIOD"
+        set(value) = prefs.edit().putString("dashboard_gpa_scope", value).apply()
+
     var marksNotifySeenIds: Set<String>
         get() {
             val ordered = prefs.getString("marks_notify_seen_ids_ordered", null)
@@ -842,7 +870,7 @@ class SessionManager(context: Context) {
             return prefs.getStringSet("marks_notify_seen_ids", emptySet())?.toCollection(LinkedHashSet()) ?: linkedSetOf()
         }
         set(value) {
-            val trimmed = value.filter { it.isNotBlank() }.takeLast(600)
+            val trimmed = value.filter { it.isNotBlank() }.takeLast(3000)
             prefs.edit()
                 .putString("marks_notify_seen_ids_ordered", trimmed.joinToString("\n"))
                 .apply()
@@ -859,6 +887,21 @@ class SessionManager(context: Context) {
     var marksNotifyLastBirthdayDate: String?
         get() = prefs.getString("marks_notify_last_birthday_date", null)
         set(value) = prefs.edit().putString("marks_notify_last_birthday_date", value).apply()
+
+    var eventsFeedSeenIds: Set<String>
+        get() {
+            val ordered = prefs.getString("events_feed_seen_ids_ordered", null)
+            if (!ordered.isNullOrBlank()) {
+                return ordered.split('\n').filter { it.isNotBlank() }.toCollection(LinkedHashSet())
+            }
+            return linkedSetOf()
+        }
+        set(value) {
+            val trimmed = value.filter { it.isNotBlank() }.takeLast(500)
+            prefs.edit()
+                .putString("events_feed_seen_ids_ordered", trimmed.joinToString("\n"))
+                .apply()
+        }
 
     // --- Пользовательские кружки ---
     var customClubs: List<ru.mesh.expressive.data.model.CustomClubItem>
@@ -927,8 +970,10 @@ class SessionManager(context: Context) {
             .remove("cached_college_student_card")
             .remove("cached_college_student_card_qr")
             .remove("cached_events_feed")
+            .remove("events_feed_seen_ids_ordered")
             .remove("cached_college_attestations")
             .remove("marks_notify_seen_ids")
+            .remove("marks_notify_seen_ids_ordered")
             .remove("marks_notify_baseline_init")
             .remove("marks_notify_last_expiring_date")
             .remove("marks_notify_last_birthday_date")

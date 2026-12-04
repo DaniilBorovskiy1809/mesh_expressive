@@ -10,7 +10,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -203,8 +205,10 @@ val LocalHapticFeedbackEnabled = androidx.compose.runtime.compositionLocalOf { t
 /**
  * Expressive Tactile Spring Bounce Click Modifier
  */
+@OptIn(ExperimentalFoundationApi::class)
 fun Modifier.expressiveBounceClick(
     scaleDown: Float = 0.94f,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ): Modifier = composed {
     val isSpringEnabled = LocalSpringPhysicsEnabled.current
@@ -220,10 +224,24 @@ fun Modifier.expressiveBounceClick(
             scaleX = scale
             scaleY = scale
         }
-        .clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClick = onClick
+        .then(
+            if (onLongClick != null) {
+                Modifier.combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = {
+                        isPressed = false
+                        onLongClick()
+                    }
+                )
+            } else {
+                Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                )
+            }
         )
         .then(
             if (isSpringEnabled) {

@@ -194,10 +194,26 @@ object WidgetStateReader {
 
     fun read(context: Context, nowMs: Long = System.currentTimeMillis()): WidgetSnapshot {
         val session = SessionManager(context)
-        val profile: StudentProfile? = session.cachedProfile
-        val todayList = filterLessons(session.cachedScheduleToday.orEmpty(), session.hideExtraActivities)
+        val profile: StudentProfile? = runCatching { session.cachedProfile }.getOrNull()
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val todayStr = sdf.format(Date(nowMs))
+        val tomorrowCal = Calendar.getInstance().apply {
+            timeInMillis = nowMs
+            add(Calendar.DAY_OF_YEAR, 1)
+        }
+        val tomorrowStr = sdf.format(tomorrowCal.time)
+
+        val weekSchedule = runCatching { session.cachedWeekSchedule }.getOrNull().orEmpty()
+        val rawToday = weekSchedule[todayStr]
+            ?: runCatching { session.cachedScheduleToday }.getOrNull().orEmpty()
+                .filter { it.date.isBlank() || it.date == todayStr }
+        val rawTomorrow = weekSchedule[tomorrowStr]
+            ?: runCatching { session.cachedScheduleTomorrow }.getOrNull().orEmpty()
+                .filter { it.date.isBlank() || it.date == tomorrowStr }
+
+        val todayList = filterLessons(rawToday, session.hideExtraActivities)
         val tomorrowList = if (session.widgetAutoTomorrow) {
-            filterLessons(session.cachedScheduleTomorrow.orEmpty(), session.hideExtraActivities)
+            filterLessons(rawTomorrow, session.hideExtraActivities)
         } else {
             emptyList()
         }
@@ -205,11 +221,10 @@ object WidgetStateReader {
         val scheduleStatus = computeScheduleStatus(todayList, tomorrowList, nowMs)
 
         // Resolve active study period exactly like MarksScreen
-        val rawSubjects = session.cachedSubjectSummaries.orEmpty()
-        val periodsSchedules = session.cachedPeriodsSchedules.orEmpty()
-        val corePeriods = session.cachedCorePeriods.orEmpty()
+        val rawSubjects = runCatching { session.cachedSubjectSummaries }.getOrNull().orEmpty()
+        val periodsSchedules = runCatching { session.cachedPeriodsSchedules }.getOrNull().orEmpty()
+        val corePeriods = runCatching { session.cachedCorePeriods }.getOrNull().orEmpty()
         val showWeighted = session.showWeightedGpa
-        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(nowMs))
 
         val studyPeriods = runCatching {
             DateUtils.resolveStudyPeriods(
@@ -462,7 +477,11 @@ object WidgetStateReader {
         val todayStr = sdf.format(todayCal.time)
 
         val vacationDays = periods
-            .filter { it.type.equals("vacation", ignoreCase = true) && it.date >= todayStr }
+            .filter {
+                (it.type.equals("vacation", ignoreCase = true) ||
+                    it.title.contains("каникул", ignoreCase = true)) &&
+                    it.date >= todayStr
+            }
             .sortedBy { it.date }
 
         val firstDay = vacationDays.firstOrNull() ?: return null
@@ -475,8 +494,8 @@ object WidgetStateReader {
         for (i in 1 until vacationDays.size) {
             val d = runCatching { sdf.parse(vacationDays[i].date) }.getOrNull() ?: break
             val gap = TimeUnit.MILLISECONDS.toDays(d.time - prevDate.time)
-            if (gap <= 1) {
-                count++
+            if (gap <= 2) {
+                count += gap.toInt().coerceAtLeast(1)
                 prevDate = d
             } else {
                 break

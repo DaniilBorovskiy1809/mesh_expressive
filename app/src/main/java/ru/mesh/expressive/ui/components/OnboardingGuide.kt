@@ -226,15 +226,20 @@ fun OnboardingGuideOverlay(
     menuRect: Rect? = null,
     profileRect: Rect? = null,
     dockRect: Rect? = null,
+    isTopMenu: Boolean = true,
     @Suppress("UNUSED_PARAMETER") initialUpdatesEnabled: Boolean = true,
     @Suppress("UNUSED_PARAMETER") onUpdatesEnabledChange: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    val steps = remember {
+    val steps = remember(isTopMenu) {
         listOf(
             SpotlightGuideStep(
-                title = "Боковое меню",
-                description = "Нажмите на иконку меню в левом верхнем углу, чтобы открыть все разделы: Рейтинг параллели, Мой класс, Посещаемость, Москвёнок и Настройки.",
+                title = if (isTopMenu) "Верхнее меню" else "Боковое меню",
+                description = if (isTopMenu) {
+                    "Потяните за шапку вниз или нажмите на иконку меню, чтобы открыть все разделы: Рейтинг параллели, Мой класс, Посещаемость, Москвёнок и Настройки."
+                } else {
+                    "Нажмите на иконку меню в левом верхнем углу, чтобы открыть все разделы: Рейтинг параллели, Мой класс, Посещаемость, Москвёнок и Настройки."
+                },
                 icon = Icons.Rounded.Menu,
                 arrowDirection = ArrowDirection.TOP_LEFT
             ),

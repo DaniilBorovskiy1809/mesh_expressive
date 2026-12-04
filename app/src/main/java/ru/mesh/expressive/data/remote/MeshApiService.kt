@@ -204,6 +204,10 @@ data class OrderItemDTO(
     val orderId: Long? = null,
     @SerializedName("orderType")
     val orderType: Int? = null,
+    @SerializedName("status")
+    val status: Int? = null,
+    @SerializedName("onDate")
+    val onDate: String? = null,
     @SerializedName("createdAt")
     val createdAt: String? = null,
     @SerializedName("deliveredAt")
@@ -227,7 +231,22 @@ data class ComplexDTO(
     @SerializedName("name")
     val name: String? = null,
     @SerializedName("price")
-    val price: Int? = null
+    val price: Int? = null,
+    @SerializedName("complexItems")
+    val complexItems: List<ComplexItemDTO>? = null
+)
+
+data class ComplexItemDTO(
+    @SerializedName("id")
+    val id: Long? = null,
+    @SerializedName("name")
+    val name: String? = null,
+    @SerializedName("price")
+    val price: Int? = null,
+    @SerializedName("categoryName")
+    val categoryName: String? = null,
+    @SerializedName("amount")
+    val amount: Int? = null
 )
 
 data class DishDTO(
@@ -1026,7 +1045,10 @@ interface MeshMealsApi {
         @Header("client-type") clientType: String = "diary-mobile",
         @Query("clientId") clientId: String,
         @Query("from") from: String,
-        @Query("to") to: String
+        @Query("to") to: String,
+        @Query("limit") limit: Int? = null,
+        @Query("orderType") orderType: List<Int>? = null,
+        @Query("status") status: List<Int>? = null
     ): Response<OrdersHistoryResponse>
 
     @GET("menu/complexes")

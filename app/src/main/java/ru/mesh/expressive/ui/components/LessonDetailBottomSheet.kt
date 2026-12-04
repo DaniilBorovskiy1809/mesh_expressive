@@ -145,7 +145,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
 
                             val hasMarkOrPoint = lesson.marks.isNotEmpty() || lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
                             if (hasMarkOrPoint) {
-                                val isDark = isSystemInDarkTheme()
+                                val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
                                 if (lesson.marks.size > 1) {
                                     val badgeSize = if (lesson.marks.size > 2) 44.dp else 52.dp
                                     Row(
@@ -291,7 +291,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 }
                                 if (isReplaced) {
                                     item {
-                                        val isDark = isSystemInDarkTheme()
+                                        val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
                                         Surface(
                                             shape = PillShape,
                                             color = if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight
@@ -998,7 +998,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
 
     if (selectedMarkLesson != null) {
         val lesson = selectedMarkLesson!!
-        val isDark = isSystemInDarkTheme()
+        val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
         val isPoint = lesson.isPoint || (detailedMark?.isPoint == true) || lesson.rawMark?.endsWith(".") == true || (detailedMark?.value?.endsWith(".") == true) || lesson.rawMark == "."
         val isPointCorrected = detailedMark?.isPointCorrected == true || lesson.isPointCorrected || (detailedMark?.history.orEmpty().any { it.before?.isPoint == true || it.before?.value == "." })
         val markHistory = detailedMark?.history.orEmpty()
@@ -1855,7 +1855,7 @@ fun DigitalTestMaterialRow(
     testMat: ru.mesh.expressive.data.model.LessonMaterialItem,
     onOpen: (String) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val hasCompletionStatus = testMat.isDone || testMat.needsReview
     Row(
         modifier = Modifier

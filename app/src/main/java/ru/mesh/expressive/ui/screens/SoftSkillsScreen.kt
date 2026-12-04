@@ -648,7 +648,7 @@ private fun TeacherDeanonSection(
                 // Individual Deanon Teacher Cards
                 items(teachers, key = { it.staffId }) { teacher ->
                     val isSelected = selectedStaffId == teacher.staffId
-                    val isDark = isSystemInDarkTheme()
+                    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
                     val scoreColor = teacher.averageWeight
                         ?.let { semanticScoreColor(it.roundToInt(), isDark) }
                         ?: MaterialTheme.colorScheme.outline
@@ -774,7 +774,7 @@ private fun SkillQuestionCard(
     selectedStaffId: Long?,
     showAllTeachersBreakdown: Boolean
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val teacherWeight = question.teacherWeightFor(selectedStaffId)
     val teacherText = question.teacherAnswerTextFor(selectedStaffId)
     val studentWeight = question.studentWeight

@@ -155,7 +155,7 @@ object CollegeScheduleUtils {
             .filter { it.isNotBlank() && it != "—" && !it.equals("Кабинет", ignoreCase = true) && !it.equals("Колледж", ignoreCase = true) }
             .distinctBy { it.lowercase() }
         val combinedRoom = when {
-            realRooms.isEmpty() -> parts.firstOrNull { it.room.isNotBlank() }?.room.orEmpty()
+            realRooms.isEmpty() -> ""
             realRooms.size == 1 -> realRooms.first()
             realRooms.all { it.startsWith("Каб. ", ignoreCase = true) } -> {
                 "Каб. " + realRooms.joinToString(" / ") { it.removePrefix("Каб. ").removePrefix("каб. ").trim() }

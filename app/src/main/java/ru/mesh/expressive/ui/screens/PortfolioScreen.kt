@@ -186,7 +186,7 @@ private fun PortfolioStudyCombinedTab(
     onOpenAllOlympiads: () -> Unit,
     onOpenAllExams: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -609,7 +609,7 @@ private fun PortfolioEntityDetailsFullScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     var downloadingFileId by remember { mutableStateOf<Long?>(null) }
     var toursExpanded by remember { mutableStateOf(true) }
 
@@ -995,7 +995,7 @@ private fun RewardAccentCard(item: PortfolioAchievementItem, rewardNumber: Strin
                     .background(StarGold),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = Color.White)
+                Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = Color(0xFF1E1B16))
             }
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -1062,7 +1062,7 @@ private fun PortfolioHeroCard(
                     Icon(
                         imageVector = Icons.Rounded.MilitaryTech,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = Color(0xFF1E1B16),
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -1083,7 +1083,7 @@ fun PortfolioAchievementCard(
     onClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val categoryColor = when {
         item.isOlympiad || item.category.contains("наука", ignoreCase = true) -> StarGold
         item.category.contains("спорт", ignoreCase = true) -> if (isDark) ScoreGreenDark else ScoreGreenLight

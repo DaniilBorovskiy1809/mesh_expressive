@@ -34,8 +34,19 @@ import ru.mesh.expressive.util.DateUtils
 fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
     val selectedHw by viewModel.selectedHomeworkForDetails.collectAsState()
     val isLoadingMaterials by viewModel.isLoadingHomeworkMaterials.collectAsState()
+    val isAttachmentUploading by viewModel.isAttachmentUploading.collectAsState()
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+
+    val hwEntryIdForUpload = selectedHw?.homeworkEntryStudentId
+    val attachFileLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val entryId = hwEntryIdForUpload
+        if (uri != null && entryId != null && entryId > 0L) {
+            viewModel.uploadHomeworkAttachment(entryId, uri, context)
+        }
+    }
 
     if (selectedHw != null) {
         val hw = selectedHw!!
@@ -449,6 +460,113 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                         files = allTeacherFiles,
                         viewModel = viewModel
                     )
+                }
+
+                // Прикрепление файлов ученика к ДЗ
+                val entryStudentId = hw.homeworkEntryStudentId
+                if (entryStudentId != null && entryStudentId > 0L) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = ExpressiveSheetCardShape,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Rounded.UploadFile,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Мои файлы к ДЗ",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                if (isAttachmentUploading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                }
+                            }
+
+                            if (hw.attachments.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    hw.attachments.forEach { att ->
+                                        val attId = att.fileId ?: att.id
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    if (att.url.isNotBlank()) {
+                                                        viewModel.openAttachment(context, att.url, att.name.ifBlank { "Файл" })
+                                                    }
+                                                }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = att.name.ifBlank { "Прикрепленный файл" },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (attId != null && attId > 0L) {
+                                                    IconButton(
+                                                        onClick = { viewModel.deleteHomeworkAttachment(entryStudentId, attId) },
+                                                        modifier = Modifier.size(28.dp)
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.DeleteOutline,
+                                                            contentDescription = "Удалить",
+                                                            modifier = Modifier.size(18.dp),
+                                                            tint = MaterialTheme.colorScheme.error
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            FilledTonalButton(
+                                onClick = { attachFileLauncher.launch(arrayOf("*/*")) },
+                                enabled = !isAttachmentUploading,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = PillShape
+                            ) {
+                                Icon(
+                                    Icons.Rounded.AttachFile,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(if (isAttachmentUploading) "Загрузка..." else "Прикрепить файл к ДЗ")
+                            }
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))

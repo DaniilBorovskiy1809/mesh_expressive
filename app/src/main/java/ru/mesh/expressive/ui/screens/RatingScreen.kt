@@ -174,7 +174,7 @@ internal fun groupAndStackClassRanks(
             averageMark = avg,
             studentCount = members.size,
             containsMe = containsMe,
-            myStatus = meItem?.rankStatus ?: members.first().rankStatus,
+            myStatus = meItem?.rankStatus ?: members.firstOrNull()?.rankStatus.orEmpty(),
             resolvedNames = emptyList(),
             widthFraction = widthFraction
         )
@@ -366,7 +366,7 @@ internal fun RatingScreenContent(
                                 Icon(
                                     imageVector = Icons.Rounded.EmojiEvents,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = Color(0xFF1E1B16),
                                     modifier = Modifier.size(30.dp)
                                 )
                             }
@@ -470,10 +470,10 @@ internal fun RatingScreenContent(
                             }
                             // subjectId может быть 0 у нескольких предметов (старый кэш),
                             // поэтому ключ составной — иначе LazyRow падает с duplicate key.
-                            items(
+                            itemsIndexed(
                                 subjectSummaries,
-                                key = { "${it.subjectId}_${it.subject}" }
-                            ) { subj ->
+                                key = { idx, subj -> "${idx}_${subj.subjectId}_${subj.subject}" }
+                            ) { _, subj ->
                                 FilterChip(
                                     selected = selectedRatingSubjectId == subj.subjectId,
                                     onClick = { onSelectSubject(subj.subjectId) },
@@ -677,7 +677,8 @@ private fun StackedRankBarRow(
         else -> if (isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest
     }
     val badgeFg = when {
-        entry.rankPlace in 1..3 -> Color.White
+        entry.rankPlace in 1..2 -> Color(0xFF1E1B16)
+        entry.rankPlace == 3 -> Color.White
         isMe -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }

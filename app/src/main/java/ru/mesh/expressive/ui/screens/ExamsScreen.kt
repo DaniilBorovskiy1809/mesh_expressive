@@ -447,7 +447,7 @@ private fun GovExamCard(
     onClick: () -> Unit,
     onDownloadClick: (String) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val statusColor = resolveExamColor(exam, isDark)
     val badgeText = when {
         exam.percentMarkValue != null && exam.isApprobation -> "% выполнения"
@@ -663,7 +663,7 @@ private fun GovExamDetailBottomSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val statusColor = resolveExamColor(exam, isDark)
     val passed = isExamPassed(exam)
     var isDownloading by remember { mutableStateOf(false) }
@@ -1259,7 +1259,7 @@ private fun ExamsRatingTab(
     academicRanks: List<AcademicClassRankItem>,
     ratingInfo: RatingInfo
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val myClassRank = academicRanks.find { it.isCurrentUser }?.rankPlace?.takeIf { it > 0 } ?: ratingInfo.classRank
     val totalInClass = academicRanks.size.takeIf { it > 0 } ?: ratingInfo.totalInClass
 

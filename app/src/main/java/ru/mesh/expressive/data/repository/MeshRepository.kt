@@ -1087,23 +1087,55 @@ class MeshRepository(val sessionManager: SessionManager) {
 
     private fun formatFeedEventDateTime(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
+        val trimmed = raw.trim()
         return try {
-            val clean = raw.trim().replace("T", " ").substringBefore(".")
-            val datePart = clean.substringBefore(" ")
-            val timePart = clean.substringAfter(" ", "").take(5)
-            val d = java.time.LocalDate.parse(datePart)
-            val today = java.time.LocalDate.now()
-            val prefix = when (d) {
+            val zone = java.time.ZoneId.systemDefault()
+            val normalizedIso = trimmed.replace(" ", "T")
+                .replace(Regex("([+-]\\d{2})(\\d{2})$"), "$1:$2")
+
+            val zoned: java.time.ZonedDateTime? = runCatching {
+                java.time.OffsetDateTime.parse(normalizedIso).atZoneSameInstant(zone)
+            }.getOrNull()
+                ?: runCatching {
+                    java.time.ZonedDateTime.parse(normalizedIso).withZoneSameInstant(zone)
+                }.getOrNull()
+                ?: runCatching {
+                    java.time.Instant.parse(normalizedIso).atZone(zone)
+                }.getOrNull()
+
+            val localDateTime: java.time.LocalDateTime? = zoned?.toLocalDateTime()
+                ?: runCatching {
+                    java.time.LocalDateTime.parse(normalizedIso)
+                }.getOrNull()
+
+            val date: java.time.LocalDate
+            val timePart: String
+            if (localDateTime != null) {
+                date = localDateTime.toLocalDate()
+                timePart = localDateTime.toLocalTime()
+                    .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+            } else {
+                val dateOnly = normalizedIso.substringBefore("T").trim()
+                date = runCatching { java.time.LocalDate.parse(dateOnly) }.getOrNull()
+                    ?: java.time.LocalDate.parse(
+                        dateOnly,
+                        java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")
+                    )
+                timePart = ""
+            }
+
+            val today = java.time.LocalDate.now(zone)
+            val prefix = when (date) {
                 today -> "Сегодня"
                 today.minusDays(1) -> "Вчера"
                 else -> {
                     val fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale("ru"))
-                    d.format(fmt)
+                    date.format(fmt)
                 }
             }
             if (timePart.isNotBlank()) "$prefix в $timePart" else prefix
         } catch (_: Exception) {
-            raw.take(16)
+            trimmed.take(16)
         }
     }
 
@@ -1771,7 +1803,15 @@ class MeshRepository(val sessionManager: SessionManager) {
         sessionManager.cachedCollegeStudentCard?.let { _collegeStudentCard.value = it }
         sessionManager.cachedCollegeStudentCardQr?.let { _collegeStudentCardQr.value = it }
         sessionManager.cachedCollegeAttestations?.let { _collegeAttestations.value = it }
-        sessionManager.cachedEventsFeed?.let { _eventsFeed.value = it }
+        sessionManager.cachedEventsFeed?.let { cached ->
+            _eventsFeed.value = cached.map { item ->
+                if (item.datetime.isNotBlank()) {
+                    item.copy(formattedTime = formatFeedEventDateTime(item.datetime))
+                } else {
+                    item
+                }
+            }
+        }
     }
 
     suspend fun saveAuthToken(token: String) {
@@ -2505,7 +2545,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                     lessonNumber = idx + 1,
                                     startTime = bTime,
                                     endTime = eTime,
-                                    room = "Колледж",
+                                    room = "",
                                     teacherName = "",
                                     isOngoing = false,
                                     isCanceled = false,
@@ -2549,6 +2589,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 evResp.body()!!.response.orEmpty().forEach { ev ->
                                     val evStart = ev.startAt ?: ""
                                     val evDate = if (evStart.length >= 10) evStart.substring(0, 10) else todayStr
+                                    val evRoom = ev.roomNumber?.takeIf { it.isNotBlank() }?.let { "Каб. $it" }
+                                        ?: ev.roomName?.takeIf { it.isNotBlank() }
+                                        ?: ""
                                     val evHwDesc = ev.homework?.descriptions?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct()?.joinToString("; ")?.ifBlank { null }
                                     val eventMatCount = (ev.homework?.materials?.let { (it.countHomework ?: 0) + (it.countLearn ?: 0) + (it.countExecute ?: 0) } ?: 0) +
                                         (ev.materials?.let { (it.countHomework ?: 0) + (it.countLearn ?: 0) + (it.countExecute ?: 0) } ?: 0)
@@ -2574,19 +2617,20 @@ class MeshRepository(val sessionManager: SessionManager) {
                                                 materialsCount = eventMatCount
                                             )
                                         )
-                                        val dayList = eventMap[evDate]
-                                        if (dayList != null) {
-                                            val matchIdx = dayList.indexOfFirst {
-                                                it.homework.isNullOrBlank() &&
-                                                    ((ev.id != null && it.id == ev.id.toString()) ||
-                                                        it.subject.equals(ev.subjectName, ignoreCase = true))
-                                            }
-                                            if (matchIdx >= 0) {
-                                                dayList[matchIdx] = dayList[matchIdx].copy(
-                                                    homework = evHwDesc,
-                                                    materialsCount = maxOf(dayList[matchIdx].materialsCount, eventMatCount)
-                                                )
-                                            }
+                                    }
+                                    val dayList = eventMap[evDate]
+                                    if (dayList != null && (!evHwDesc.isNullOrBlank() || evRoom.isNotBlank())) {
+                                        val matchIdx = dayList.indexOfFirst {
+                                            (ev.id != null && it.id == ev.id.toString()) ||
+                                                it.subject.equals(ev.subjectName, ignoreCase = true)
+                                        }
+                                        if (matchIdx >= 0) {
+                                            val cur = dayList[matchIdx]
+                                            dayList[matchIdx] = cur.copy(
+                                                room = if (cur.room.isBlank() || cur.room.equals("Колледж", ignoreCase = true)) evRoom.ifBlank { cur.room } else cur.room,
+                                                homework = if (cur.homework.isNullOrBlank() && !evHwDesc.isNullOrBlank()) evHwDesc else cur.homework,
+                                                materialsCount = maxOf(cur.materialsCount, eventMatCount)
+                                            )
                                         }
                                     }
                                 }
@@ -3442,10 +3486,10 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
 
                 val ordersResp = MeshNetworkClient.mealsApi.getOrders(
-                    bearerToken, "familymp", "diary-mobile", clientIdObjectJson, "2026-01-01", todayStr
+                    bearerToken, "familymp", "diary-mobile", clientIdObjectJson, "2026-01-01", todayStr, limit = 30
                 )
-                if (ordersResp.isSuccessful && ordersResp.body() != null && ordersResp.body()!!.orders.isNotEmpty()) {
-                    val txList = ordersResp.body()!!.orders.mapNotNull { order ->
+                val txList = if (ordersResp.isSuccessful && ordersResp.body() != null) {
+                    ordersResp.body()!!.orders.mapNotNull { order ->
                         val firstItemName = order.items.firstOrNull()?.complex?.name
                             ?: order.items.firstOrNull()?.dish?.name
                             ?: "Буфет / Комплекс"
@@ -3462,10 +3506,63 @@ class MeshRepository(val sessionManager: SessionManager) {
                             isPreferential = isPreferentialOrder
                         )
                     }
-                    val updated = _mealsBalance.value.copy(transactions = txList)
-                    _mealsBalance.value = updated
-                    sessionManager.cachedMealsBalance = updated
+                } else {
+                    _mealsBalance.value.transactions
                 }
+
+                val toPreorderStr = java.time.LocalDate.now().plusDays(14).toString()
+                val preordersResp = runCatching {
+                    MeshNetworkClient.mealsApi.getOrders(
+                        token = bearerToken,
+                        clientId = clientIdObjectJson,
+                        from = todayStr,
+                        to = toPreorderStr,
+                        limit = 50,
+                        orderType = listOf(3),
+                        status = listOf(0, 1, 2, 3)
+                    )
+                }.getOrNull()
+                val preordersList = if (preordersResp != null && preordersResp.isSuccessful && preordersResp.body() != null) {
+                    preordersResp.body()!!.orders
+                        .filter { (it.status ?: 0) != 4 }
+                        .map { order ->
+                            val complexNames = order.items.mapNotNull { it.complex?.name?.takeIf { n -> n.isNotBlank() } }
+                            val dishNames = order.items.flatMap { sub ->
+                                val fromComplex = sub.complex?.complexItems.orEmpty().mapNotNull { ci ->
+                                    ci.name?.takeIf { it.isNotBlank() }?.let { n ->
+                                        val amt = ci.amount ?: 1
+                                        if (amt > 1) "$n x$amt" else n
+                                    }
+                                }
+                                val directDish = listOfNotNull(sub.dish?.name?.takeIf { it.isNotBlank() })
+                                fromComplex + directDish
+                            }
+                            val title = complexNames.joinToString(", ").ifBlank {
+                                dishNames.firstOrNull() ?: "Заказанный обед"
+                            }
+                            val rawDate = (order.onDate ?: order.deliveredAt ?: order.createdAt ?: "").take(10)
+                            val priceRub = (order.price ?: order.totalPrice ?: 0).toDouble() / 100.0
+                            MealPreorderItem(
+                                id = order.orderId?.toString() ?: "",
+                                date = rawDate,
+                                title = title,
+                                dishes = dishNames.distinct(),
+                                priceRub = priceRub.coerceAtLeast(0.0),
+                                status = order.status ?: 0
+                            )
+                        }
+                        .sortedBy { it.date }
+                } else {
+                    _mealsBalance.value.preorders.orEmpty()
+                }
+
+                val updated = _mealsBalance.value.copy(
+                    transactions = txList,
+                    preorders = preordersList,
+                    hotMealSubscribed = _mealsBalance.value.hotMealSubscribed || preordersList.isNotEmpty()
+                )
+                _mealsBalance.value = updated
+                sessionManager.cachedMealsBalance = updated
 
                 // Меню столовой на сегодня (комплексы + буфет)
                 refreshMealsMenu()

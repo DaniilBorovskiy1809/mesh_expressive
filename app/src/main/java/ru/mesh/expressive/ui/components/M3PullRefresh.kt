@@ -245,6 +245,14 @@ fun ExpressivePullToRefreshBox(
     } else {
         (hiddenOffsetPx + (maxOffsetPx * 0.72f - hiddenOffsetPx) * state.progress.coerceIn(0f, 1.2f))
     }
+    val animatedOffsetY by animateFloatAsState(
+        targetValue = rawOffset,
+        animationSpec = spring(
+            dampingRatio = 0.88f,
+            stiffness = if (!state.isRefreshing && state.progress > 0.01f) Spring.StiffnessHigh else Spring.StiffnessMediumLow
+        ),
+        label = "pull_indicator_offset_y"
+    )
 
     Box(
         modifier = (if (enabled) modifier.nestedScroll(state.nestedScrollConnection) else modifier)
@@ -259,7 +267,7 @@ fun ExpressivePullToRefreshBox(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .graphicsLayer {
-                        translationY = rawOffset
+                        translationY = animatedOffsetY
                         scaleX = animatedScale
                         scaleY = animatedScale
                         alpha = animatedScale.coerceIn(0f, 1f)

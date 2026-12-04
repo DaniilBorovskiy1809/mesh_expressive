@@ -14,7 +14,21 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.FilterListOff
+import androidx.compose.material.icons.rounded.MeetingRoom
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import ru.mesh.expressive.ui.theme.ExpressiveBottomSheetShape
 import ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape
+import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -52,6 +66,7 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.core.content.ContextCompat
@@ -721,7 +736,9 @@ fun DockStylePickerCard(
     searchPlacement: String = "DOCK",
     onSelectSearchPlacement: (String) -> Unit = {},
     eventsFeedPlacement: String = "HEADER_PROFILE_LEFT",
-    onSelectEventsFeedPlacement: (String) -> Unit = {}
+    onSelectEventsFeedPlacement: (String) -> Unit = {},
+    menuStyle: String = "NEW",
+    onSelectMenuStyle: (String) -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
 
@@ -819,15 +836,39 @@ fun DockStylePickerCard(
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
+                text = "Стиль кнопки меню",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            val menuStyleOptions = remember {
+                listOf(
+                    "NEW" to "Новый (верхнее меню)",
+                    "OLD" to "Старый (боковое меню)"
+                )
+            }
+            val selectedMenuStyle = menuStyleOptions.find { it.first == menuStyle } ?: menuStyleOptions.first()
+            M3ConnectedButtonGroup(
+                items = menuStyleOptions,
+                selectedItem = selectedMenuStyle,
+                onItemSelected = { onSelectMenuStyle(it.first) },
+                label = { it.second },
+                showCheckmark = true,
+                scrollable = true
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
                 text = "Лента событий (расположение)",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            val eventsOptions = remember {
+            val isTopMenu = menuStyle != "OLD"
+            val eventsOptions = remember(isTopMenu) {
                 listOf(
                     "HEADER_PROFILE_LEFT" to "Слева от профиля",
                     "HEADER_LEFT" to "Слева в шапке",
-                    "DRAWER" to "В меню",
+                    "DRAWER" to if (isTopMenu) "В верхнем меню" else "В боковом меню",
                     "HIDDEN" to "Скрыть"
                 )
             }
@@ -964,12 +1005,14 @@ fun WallpaperSettingsCard(
     blur: Float,
     translucentCards: Boolean,
     cardOpacity: Float,
+    dockOpacity: Float = 1f,
     onPickWallpaper: () -> Unit,
     onRemoveWallpaper: () -> Unit,
     onDimChange: (Float) -> Unit,
     onBlurChange: (Float) -> Unit,
     onToggleTranslucent: (Boolean) -> Unit,
     onCardOpacityChange: (Float) -> Unit,
+    onDockOpacityChange: (Float) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -1027,24 +1070,14 @@ fun WallpaperSettingsCard(
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically()
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                LabeledExpressiveSlider(
-                    title = "Затемнение фона",
-                    valueText = "${(dim * 100).roundToInt()}%",
-                    value = dim,
-                    valueRange = 0f..0.85f,
-                    valueLabel = { "${(it * 100).roundToInt()}%" },
-                    onValueChange = onDimChange
-                )
-                LabeledExpressiveSlider(
-                    title = "Размытие фона",
-                    valueText = "${blur.roundToInt()} dp",
-                    value = blur,
-                    valueRange = 0f..25f,
-                    valueLabel = { "${it.roundToInt()}" },
-                    onValueChange = onBlurChange
-                )
-            }
+            LabeledExpressiveSlider(
+                title = "Затемнение фона",
+                valueText = "${(dim * 100).roundToInt()}%",
+                value = dim,
+                valueRange = 0f..0.85f,
+                valueLabel = { "${(it * 100).roundToInt()}%" },
+                onValueChange = onDimChange
+            )
         }
 
         Row(
@@ -1082,12 +1115,66 @@ fun WallpaperSettingsCard(
             exit = fadeOut() + shrinkVertically()
         ) {
             LabeledExpressiveSlider(
-                title = "Непрозрачность карточек",
+                title = "Прозрачность всего",
                 valueText = "${(cardOpacity * 100).roundToInt()}%",
                 value = cardOpacity,
                 valueRange = 0.35f..1f,
                 valueLabel = { "${(it * 100).roundToInt()}%" },
                 onValueChange = onCardOpacityChange
+            )
+        }
+
+        LabeledExpressiveSlider(
+            title = "Прозрачность дока",
+            valueText = "${(dockOpacity * 100).roundToInt()}%",
+            value = dockOpacity,
+            valueRange = 0.35f..1f,
+            valueLabel = { "${(it * 100).roundToInt()}%" },
+            onValueChange = onDockOpacityChange
+        )
+
+        val isBlurEnabled = blur > 0.5f
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { onBlurChange(if (isBlurEnabled) 0f else 12f) }
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Блюр под карточками",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = if (isBlurEnabled) "Размытие под карточками: ${blur.roundToInt()} dp" else "Включить размытие фона под карточками",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            ExpressiveSwitch(
+                checked = isBlurEnabled,
+                onCheckedChange = { enabled -> onBlurChange(if (enabled) 12f else 0f) }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = isBlurEnabled,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            LabeledExpressiveSlider(
+                title = "Блюр под карточками",
+                valueText = "${blur.roundToInt()} dp",
+                value = blur,
+                valueRange = 0f..25f,
+                valueLabel = { "${it.roundToInt()}" },
+                onValueChange = onBlurChange
             )
         }
     }
@@ -1373,8 +1460,11 @@ fun DrawerVisibilityDialog(
     tabLabel: (MainTab) -> String,
     tabIcon: (MainTab) -> ImageVector,
     onToggleTab: (MainTab, Boolean) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    menuStyle: String = "NEW",
+    onSelectMenuStyle: (String) -> Unit = {}
 ) {
+    val isTopMenu = menuStyle != "OLD"
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -1383,7 +1473,7 @@ fun DrawerVisibilityDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
-                .heightIn(max = 600.dp),
+                .heightIn(max = 640.dp),
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
             tonalElevation = 6.dp
@@ -1394,14 +1484,40 @@ fun DrawerVisibilityDialog(
             ) {
                 Column {
                     Text(
-                        text = "Разделы бокового меню",
+                        text = if (isTopMenu) "Разделы верхнего меню" else "Разделы бокового меню",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Включайте и отключайте отображение пунктов в меню",
+                        text = if (isTopMenu) {
+                            "Настройте стиль меню и видимость плиток при вытягивании сверху"
+                        } else {
+                            "Включайте и отключайте отображение пунктов в меню"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Стиль меню",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val styleOptions = remember {
+                        listOf(
+                            "NEW" to "Новый (верхнее)",
+                            "OLD" to "Старый (боковое)"
+                        )
+                    }
+                    val selectedStyle = styleOptions.find { it.first == menuStyle } ?: styleOptions.first()
+                    M3ConnectedButtonGroup(
+                        items = styleOptions,
+                        selectedItem = selectedStyle,
+                        onItemSelected = { onSelectMenuStyle(it.first) },
+                        label = { it.second },
+                        showCheckmark = true
                     )
                 }
 
@@ -1690,27 +1806,124 @@ fun buildAllDrawerTabs(
     add(MainTab.SETTINGS)
 }
 
+data class ExpressivePopupMenuItem(
+    val key: String,
+    val title: String,
+    val icon: ImageVector,
+    val selected: Boolean = false
+)
+
 @Composable
-fun MenuButtonContextMenu(
+fun ExpressiveContextMenuCard(
+    items: List<ExpressivePopupMenuItem>,
+    onItemClick: (ExpressivePopupMenuItem) -> Unit,
+    menuWidth: androidx.compose.ui.unit.Dp = 248.dp,
+    footer: (@Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit)? = null
+) {
+    val haptic = LocalHapticFeedback.current
+    Surface(
+        modifier = Modifier
+            .padding(top = 6.dp, start = 4.dp, end = 4.dp)
+            .width(menuWidth),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
+        tonalElevation = 6.dp,
+        shadowElevation = 10.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            items.forEachIndexed { idx, item ->
+                val isSelected = item.selected
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = expressiveSheetSegmentShape(idx, items.size),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onItemClick(item)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = null,
+                                    tint = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            if (footer != null) {
+                footer()
+            }
+        }
+    }
+}
+
+@Composable
+fun ExpressiveContextMenuPopup(
     expanded: Boolean,
     onDismiss: () -> Unit,
-    onOpenDashboardSections: () -> Unit,
-    onOpenDockSettings: () -> Unit,
-    onOpenDrawerSettings: () -> Unit
+    items: List<ExpressivePopupMenuItem>,
+    onItemClick: (ExpressivePopupMenuItem) -> Unit,
+    alignment: Alignment = Alignment.TopStart,
+    transformOrigin: androidx.compose.ui.graphics.TransformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f),
+    menuWidth: androidx.compose.ui.unit.Dp = 248.dp,
+    footer: (@Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit)? = null
 ) {
     val visibleState = remember { androidx.compose.animation.core.MutableTransitionState(false) }
     visibleState.targetState = expanded
     if (!visibleState.currentState && !visibleState.targetState) return
 
-    val haptic = LocalHapticFeedback.current
-    val items = remember {
-        listOf(
-            Triple("Редактор главной", Icons.Rounded.DashboardCustomize, 0),
-            Triple("Настройка дока", Icons.Rounded.ViewCarousel, 1),
-            Triple("Боковое меню", Icons.Rounded.MenuOpen, 2)
-        )
-    }
     androidx.compose.ui.window.Popup(
+        alignment = alignment,
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.PopupProperties(focusable = true)
     ) {
@@ -1719,73 +1932,297 @@ fun MenuButtonContextMenu(
             enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(140)) +
                 scaleIn(
                     initialScale = 0.88f,
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f),
+                    transformOrigin = transformOrigin,
                     animationSpec = spring(dampingRatio = 0.85f, stiffness = 600f)
                 ),
             exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(110)) +
                 scaleOut(
                     targetScale = 0.92f,
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f),
+                    transformOrigin = transformOrigin,
                     animationSpec = androidx.compose.animation.core.tween(110)
                 )
         ) {
+            ExpressiveContextMenuCard(
+                items = items,
+                onItemClick = onItemClick,
+                menuWidth = menuWidth,
+                footer = footer
+            )
+        }
+    }
+}
+
+@Composable
+fun MenuButtonContextMenuBody(
+    onOpenDashboardSections: () -> Unit,
+    onOpenDockSettings: () -> Unit,
+    onOpenDrawerSettings: () -> Unit,
+    menuStyle: String = "NEW",
+    onSelectMenuStyle: (String) -> Unit = {}
+) {
+    val isTopMenu = menuStyle != "OLD"
+    val items = remember(isTopMenu) {
+        listOf(
+            ExpressivePopupMenuItem("dashboard", "Редактор главной", Icons.Rounded.DashboardCustomize),
+            ExpressivePopupMenuItem("dock", "Настройка дока", Icons.Rounded.ViewCarousel),
+            ExpressivePopupMenuItem(
+                "menu",
+                if (isTopMenu) "Верхнее меню" else "Боковое меню",
+                Icons.Rounded.MenuOpen
+            )
+        )
+    }
+    ExpressiveContextMenuCard(
+        items = items,
+        onItemClick = { item ->
+            when (item.key) {
+                "dashboard" -> onOpenDashboardSections()
+                "dock" -> onOpenDockSettings()
+                else -> onOpenDrawerSettings()
+            }
+        },
+        footer = {
+            Spacer(modifier = Modifier.height(4.dp))
             Surface(
-                modifier = Modifier
-                    .padding(top = 6.dp, start = 4.dp, end = 4.dp)
-                    .width(248.dp),
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
-                shadowElevation = 10.dp
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
             ) {
                 Column(
-                    modifier = Modifier.padding(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items.forEachIndexed { idx, (title, icon, target) ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = expressiveSheetSegmentShape(idx, items.size),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onDismiss()
-                                        when (target) {
-                                            0 -> onOpenDashboardSections()
-                                            1 -> onOpenDockSettings()
-                                            else -> onOpenDrawerSettings()
-                                        }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = icon,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
+                    Text(
+                        text = "Стиль меню",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val styleOptions = remember {
+                        listOf(
+                            "NEW" to "Новый",
+                            "OLD" to "Старый"
+                        )
+                    }
+                    val selected = styleOptions.find { it.first == menuStyle } ?: styleOptions.first()
+                    M3ConnectedButtonGroup(
+                        items = styleOptions,
+                        selectedItem = selected,
+                        onItemSelected = { onSelectMenuStyle(it.first) },
+                        label = { it.second },
+                        showCheckmark = true
+                    )
+                }
+            }
+        }
+    )
+}
+
+@Composable
+fun MenuButtonContextMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onOpenDashboardSections: () -> Unit,
+    onOpenDockSettings: () -> Unit,
+    onOpenDrawerSettings: () -> Unit,
+    menuStyle: String = "NEW",
+    onSelectMenuStyle: (String) -> Unit = {}
+) {
+    val isTopMenu = menuStyle != "OLD"
+    val items = remember(isTopMenu) {
+        listOf(
+            ExpressivePopupMenuItem("dashboard", "Редактор главной", Icons.Rounded.DashboardCustomize),
+            ExpressivePopupMenuItem("dock", "Настройка дока", Icons.Rounded.ViewCarousel),
+            ExpressivePopupMenuItem(
+                "menu",
+                if (isTopMenu) "Верхнее меню" else "Боковое меню",
+                Icons.Rounded.MenuOpen
+            )
+        )
+    }
+    ExpressiveContextMenuPopup(
+        expanded = expanded,
+        onDismiss = onDismiss,
+        items = items,
+        onItemClick = { item ->
+            onDismiss()
+            when (item.key) {
+                "dashboard" -> onOpenDashboardSections()
+                "dock" -> onOpenDockSettings()
+                else -> onOpenDrawerSettings()
+            }
+        },
+        footer = {
+            Spacer(modifier = Modifier.height(4.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Стиль меню",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val styleOptions = remember {
+                        listOf(
+                            "NEW" to "Новый",
+                            "OLD" to "Старый"
+                        )
+                    }
+                    val selected = styleOptions.find { it.first == menuStyle } ?: styleOptions.first()
+                    M3ConnectedButtonGroup(
+                        items = styleOptions,
+                        selectedItem = selected,
+                        onItemSelected = { onSelectMenuStyle(it.first) },
+                        label = { it.second },
+                        showCheckmark = true
+                    )
+                }
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ScheduleDisplaySettingsSheet(
+    viewModel: MeshMainViewModel,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val showScheduleRoom by viewModel.showScheduleRoom.collectAsState()
+    val widgetShowRoom by viewModel.widgetShowRoom.collectAsState()
+    val showScheduleReplacement by viewModel.showScheduleReplacement.collectAsState()
+    val showScheduleTeacher by viewModel.showScheduleTeacher.collectAsState()
+    val showCollegeIcons by viewModel.showCollegeIcons.collectAsState()
+    val isCompactSchedule by viewModel.isCompactSchedule.collectAsState()
+    val hideEmptyScheduleDays by viewModel.hideEmptyScheduleDays.collectAsState()
+    val hideExtraActivities by viewModel.hideExtraActivities.collectAsState()
+
+    val rows = listOf(
+        Triple("Номера кабинетов в расписании", "Показывать аудиторию на карточках уроков", Icons.Rounded.MeetingRoom),
+        Triple("Номера кабинетов на виджетах", "Отображать кабинет в виджетах расписания", Icons.Rounded.Widgets),
+        Triple("Имена учителей в расписании", "Показывать ФИО преподавателя на карточках уроков", Icons.Rounded.Person),
+        Triple("Бейджи замен и отмен", "Подсвечивать замену учителя и отмену урока", Icons.Rounded.SwapHoriz),
+        Triple("Иконки расписания колледжа", "Звёздочки и маркеры начала/числа пар на днях", Icons.Rounded.AutoAwesome),
+        Triple("Компактный вид карточек", "Уменьшенные карточки уроков для плотного списка", Icons.Rounded.ViewAgenda),
+        Triple("Скрывать пустые дни", "Убирать из недельной полоски дни без уроков", Icons.Rounded.EventBusy),
+        Triple("Скрывать внеурочку", "Скрыть кружки и доп. образование (AE / EC)", Icons.Rounded.FilterListOff)
+    )
+    val states = listOf(
+        showScheduleRoom to { v: Boolean -> viewModel.toggleShowScheduleRoom(v) },
+        widgetShowRoom to { v: Boolean -> viewModel.toggleWidgetShowRoom(v, context) },
+        showScheduleTeacher to { v: Boolean -> viewModel.toggleShowScheduleTeacher(v) },
+        showScheduleReplacement to { v: Boolean -> viewModel.toggleShowScheduleReplacement(v) },
+        showCollegeIcons to { v: Boolean -> viewModel.toggleShowCollegeIcons(v) },
+        isCompactSchedule to { v: Boolean -> viewModel.toggleCompactSchedule(v) },
+        hideEmptyScheduleDays to { v: Boolean -> viewModel.toggleHideEmptyScheduleDays(v) },
+        hideExtraActivities to { v: Boolean -> viewModel.toggleHideExtraActivities(v) }
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        shape = ExpressiveBottomSheetShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                width = 32.dp,
+                height = 4.dp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "Отображение расписания",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Карточки уроков, виджеты и индикаторы",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            rows.forEachIndexed { idx, (title, subtitle, icon) ->
+                val (checked, onToggle) = states[idx]
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = expressiveSheetSegmentShape(idx, rows.size),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggle(!checked) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = checked,
+                            onCheckedChange = onToggle
+                        )
                     }
                 }
             }

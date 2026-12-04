@@ -102,9 +102,16 @@ fun MoskvenokScreen(viewModel: MeshMainViewModel) {
             }
 
             snapshot.processing -> item {
+                LaunchedEffect(snapshot.processing) {
+                    kotlinx.coroutines.delay(5_000L)
+                    if (!state.isLoading) {
+                        viewModel.loadMoskvenok(forceRefresh = false)
+                    }
+                }
                 MoskvenokProcessingCard(
                     isRefreshing = state.isLoading,
-                    onRefresh = { viewModel.loadMoskvenok(forceRefresh = true) }
+                    onRefresh = { viewModel.loadMoskvenok(forceRefresh = true) },
+                    onOpenAuth = { viewModel.openQrAuth() }
                 )
             }
 
@@ -254,7 +261,8 @@ private fun MoskvenokLoadingCard() {
 @Composable
 private fun MoskvenokProcessingCard(
     isRefreshing: Boolean,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onOpenAuth: () -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
         Column(
@@ -266,7 +274,7 @@ private fun MoskvenokProcessingCard(
             CircularProgressIndicator(modifier = Modifier.size(32.dp))
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "Сервер готовит документы. Это может занять несколько минут.",
+                text = "Сервер готовит документы. Если загрузка затянулась, обновите вход по QR.",
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center
             )
@@ -283,6 +291,10 @@ private fun MoskvenokProcessingCard(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Проверить снова")
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            androidx.compose.material3.TextButton(onClick = onOpenAuth) {
+                Text("Переподключить QR-сессию")
             }
         }
     }
