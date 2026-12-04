@@ -7991,8 +7991,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                             val body = surveyResp?.takeIf { it.isSuccessful }?.body()
                             val results = body?.teacherResults.orEmpty()
                             val allQ = results.flatMap { it.questions.orEmpty() }
-                            val answeredQ = allQ.filter { SoftSkillsDataMapper.isAnswered(it) }
-                            val avgWeight = answeredQ
+                            val gradedQ = allQ.filter { SoftSkillsDataMapper.isGraded(it) }
+                            val avgWeight = gradedQ
                                 .takeIf { it.isNotEmpty() }
                                 ?.map { it.answerWeight }
                                 ?.average()
@@ -8013,7 +8013,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 surveyId = body?.surveyId,
                                 results = results,
                                 averageWeight = avgWeight,
-                                answeredCount = answeredQ.size,
+                                answeredCount = gradedQ.size,
                                 error = err
                             )
                         }

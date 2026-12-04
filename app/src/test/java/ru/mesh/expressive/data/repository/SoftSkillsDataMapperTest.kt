@@ -32,57 +32,60 @@ class SoftSkillsDataMapperTest {
         answers = emptyList()
     )
 
-    private fun teacherWithFirstAnswerOnly() = SoftSkillsTeacherInfo(
-        staffId = 10L,
+    private fun result(
+        questionId: Long,
+        weight: Int,
+        recordId: Long
+    ) = SoftSkillsResultItemDTO(
+        id = recordId,
+        questionId = questionId,
+        question = "Вопрос $questionId",
+        questionNumber = questionId.toInt(),
+        answerId = if (weight > 0) 3L else 5L,
+        answer = if (weight > 0) "Оценка $weight" else "Пока оценки нет",
+        answerWeight = weight
+    )
+
+    private fun teacher(staffId: Long, weight: Int) = SoftSkillsTeacherInfo(
+        staffId = staffId,
         organizationId = 20L,
-        teacherFio = "Учитель",
+        teacherFio = "Учитель $staffId",
         subjects = emptyList(),
+        surveyId = 100L + staffId,
         results = listOf(
             SoftSkillsGroupResultDTO(
                 questionGroupId = 1L,
                 questionGroupNumber = 1,
                 questionGroupName = "Группа",
                 questions = listOf(
-                    SoftSkillsResultItemDTO(
-                        id = 1L,
-                        questionId = 1L,
-                        question = "Вопрос 1",
-                        questionNumber = 1,
-                        answerId = 4L,
-                        answer = "Я всегда так делаю",
-                        answerWeight = 100
-                    ),
-                    SoftSkillsResultItemDTO(
-                        id = 0L,
-                        questionId = 2L,
-                        question = "Вопрос 2",
-                        questionNumber = 2,
-                        answerId = 0L,
-                        answer = null,
-                        answerWeight = 0
-                    )
+                    result(questionId = 1L, weight = weight, recordId = staffId * 10 + 1),
+                    result(questionId = 2L, weight = weight, recordId = staffId * 10 + 2)
                 )
             )
         )
     )
 
     @Test
-    fun `missing answer is not a zero answer`() {
-        assertTrue(
-            SoftSkillsDataMapper.isAnswered(
-                SoftSkillsResultItemDTO(answerId = 1L, answer = "Мне сложно так делать", answerWeight = 0)
-            )
-        )
+    fun `difficult to answer is not a grade`() {
+        assertTrue(SoftSkillsDataMapper.hasAnswer(result(1L, 25, 1L)))
+        assertTrue(SoftSkillsDataMapper.isGraded(result(1L, 25, 2L)))
+        assertTrue(SoftSkillsDataMapper.isGraded(result(1L, 100, 3L)))
+
+        // «Затрудняюсь ответить» / «Пока оценки нет» — это не оценка в 0%.
+        val noGrade = result(1L, 0, 4L)
+        assertTrue(SoftSkillsDataMapper.hasAnswer(noGrade))
+        assertFalse(SoftSkillsDataMapper.isGraded(noGrade))
+
         assertFalse(
-            SoftSkillsDataMapper.isAnswered(
+            SoftSkillsDataMapper.hasAnswer(
                 SoftSkillsResultItemDTO(answerId = 0L, answer = null, answerWeight = 0)
             )
         )
-        assertFalse(SoftSkillsDataMapper.isAnswered(null))
+        assertFalse(SoftSkillsDataMapper.isGraded(null))
     }
 
     @Test
-    fun `only answered questions are included in averages`() {
+    fun `difficult to answer stays visible but is not averaged`() {
         val student = SoftSkillsStudentSurveyResponseDTO(
             studentResults = listOf(
                 SoftSkillsGroupResultDTO(
@@ -91,23 +94,15 @@ class SoftSkillsDataMapperTest {
                     questionGroupName = "Группа",
                     questions = listOf(
                         SoftSkillsResultItemDTO(
-                            id = 2L,
+                            id = 11L,
                             questionId = 1L,
                             question = "Вопрос 1",
                             questionNumber = 1,
                             answerId = 1L,
                             answer = "Мне сложно так делать",
-                            answerWeight = 0
+                            answerWeight = 25
                         ),
-                        SoftSkillsResultItemDTO(
-                            id = 0L,
-                            questionId = 2L,
-                            question = "Вопрос 2",
-                            questionNumber = 2,
-                            answerId = 0L,
-                            answer = null,
-                            answerWeight = 0
-                        )
+                        result(questionId = 2L, weight = 0, recordId = 12L)
                     )
                 )
             )
@@ -116,24 +111,58 @@ class SoftSkillsDataMapperTest {
         val groups = SoftSkillsDataMapper.buildGroups(
             template = template,
             studentSurvey = student,
-            teachers = listOf(teacherWithFirstAnswerOnly())
+            teachers = listOf(teacher(staffId = 10L, weight = 100))
         )
         val group = groups.single()
-        val answered = group.questions.first { it.questionId == 1L }
-        val missing = group.questions.first { it.questionId == 2L }
+        val first = group.questions.first { it.questionId == 1L }
+        val second = group.questions.first { it.questionId == 2L }
 
-        assertEquals(100, answered.teacherWeightFor(10L) ?: -1)
-        // Вес 0 — валидный ответ, он должен остаться нулём.
-        assertEquals(0, answered.studentWeight ?: -1)
-        assertNull(missing.teacherWeightFor(10L))
-        assertNull(missing.studentWeight)
-        assertTrue(missing.teacherEntries.isEmpty())
+        assertEquals(100, first.teacherWeightFor(10L) ?: -1)
+        assertEquals(25, first.studentWeight ?: -1)
+        assertEquals("Мне сложно так делать", first.studentAnswerText)
+
+        assertNull(second.teacherWeightFor(10L))
+        assertNull(second.studentWeight)
+        assertEquals("Пока оценки нет", second.studentAnswerText)
+        assertEquals(1, second.teacherEntries.size)
+        assertEquals(0, second.teacherEntries.single().answerWeight)
 
         assertEquals(100.0, group.averageTeacherWeight(10L) ?: -1.0, 0.001)
-        assertEquals(0.0, group.averageStudentWeight() ?: -1.0, 0.001)
+        assertEquals(25.0, group.averageStudentWeight() ?: -1.0, 0.001)
 
         val state = SoftSkillsUiState(groups = groups)
         assertEquals(100.0, state.overallTeacherAverage ?: -1.0, 0.001)
-        assertEquals(0.0, state.overallStudentAverage ?: -1.0, 0.001)
+        assertEquals(25.0, state.overallStudentAverage ?: -1.0, 0.001)
+    }
+
+    @Test
+    fun `difficult to answer teacher does not lower summary average`() {
+        val teachers = listOf(
+            teacher(staffId = 1L, weight = 75),
+            teacher(staffId = 2L, weight = 100),
+            teacher(staffId = 3L, weight = 100),
+            teacher(staffId = 4L, weight = 100),
+            teacher(staffId = 5L, weight = 100),
+            teacher(staffId = 6L, weight = 0)
+        )
+
+        val groups = SoftSkillsDataMapper.buildGroups(
+            template = template,
+            studentSurvey = null,
+            teachers = teachers
+        )
+        val group = groups.single()
+        val first = group.questions.first { it.questionId == 1L }
+
+        // Пять оценок: 75 + 100 + 100 + 100 + 100 = 475 / 5 = 95.
+        assertEquals(95, first.teacherWeightFor(null) ?: -1)
+        assertEquals("Среднее по 5 учит. (95%)", first.teacherAnswerTextFor(null))
+        assertEquals(6, first.teacherEntries.size)
+        assertEquals(1, first.teacherEntries.count { it.answerWeight == 0 })
+        assertNull(first.teacherWeightFor(6L))
+        assertEquals("Пока оценки нет", first.teacherAnswerTextFor(6L))
+
+        assertEquals(95.0, group.averageTeacherWeight(null) ?: -1.0, 0.001)
+        assertEquals(95.0, SoftSkillsUiState(groups = groups).overallTeacherAverage ?: -1.0, 0.001)
     }
 }
