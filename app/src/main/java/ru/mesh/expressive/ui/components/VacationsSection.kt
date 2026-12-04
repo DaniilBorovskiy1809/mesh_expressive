@@ -42,7 +42,7 @@ fun VacationsCard(
                 .cardBackdropBlur(ExpressiveCardShape),
             shape = ExpressiveCardShape,
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                containerColor = MaterialTheme.colorScheme.secondaryContainer
             )
         ) {
             Row(
@@ -93,7 +93,7 @@ fun VacationsCard(
                 .clickable { showAllVacationsSheet = true },
             shape = ExpressiveCardShape,
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                containerColor = MaterialTheme.colorScheme.secondaryContainer
             )
         ) {
             val today = java.time.LocalDate.now()

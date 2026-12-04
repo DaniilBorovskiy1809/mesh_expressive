@@ -1276,6 +1276,7 @@ private fun WorkbookSubjectChip(
 ) {
     Surface(
         onClick = onClick,
+        modifier = if (!selected) Modifier.cardBackdropBlur(PillShape) else Modifier,
         shape = PillShape,
         color = if (selected) {
             MaterialTheme.colorScheme.primary

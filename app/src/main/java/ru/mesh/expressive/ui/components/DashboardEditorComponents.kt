@@ -167,7 +167,9 @@ fun RecentMarksDashboardSection(
     modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveCardShape),
         shape = ExpressiveCardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -820,17 +822,19 @@ fun AddDashboardBlockMenu(
                 animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f)
             )
     ) {
+        val menuShape = RoundedCornerShape(24.dp)
         Surface(
             modifier = Modifier
                 .widthIn(max = 380.dp)
                 .fillMaxWidth()
                 .heightIn(max = 430.dp)
+                .cardBackdropBlur(menuShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 ),
-            shape = RoundedCornerShape(24.dp),
+            shape = menuShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
             tonalElevation = 6.dp,
             shadowElevation = 12.dp,

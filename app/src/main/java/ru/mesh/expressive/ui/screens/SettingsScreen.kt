@@ -244,9 +244,12 @@ fun SettingsScreen(
         // 1. Account & Profile Card (M3 Expressive Segmented Hero)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val profileTopShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(profileTopShape),
+                    shape = profileTopShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Row(
@@ -355,15 +358,18 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    val avatarActionShape = RoundedCornerShape(
+                        topStart = 6.dp,
+                        topEnd = 6.dp,
+                        bottomStart = 24.dp,
+                        bottomEnd = if (viewModel.isLoggedIn) 6.dp else 24.dp
+                    )
                     Surface(
                         onClick = { showAvatarDialog = true },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(
-                            topStart = 6.dp,
-                            topEnd = 6.dp,
-                            bottomStart = 24.dp,
-                            bottomEnd = if (viewModel.isLoggedIn) 6.dp else 24.dp
-                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .cardBackdropBlur(avatarActionShape),
+                        shape = avatarActionShape,
                         color = MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
                         Row(
@@ -378,10 +384,13 @@ fun SettingsScreen(
                     }
 
                     if (viewModel.isLoggedIn) {
+                        val classActionShape = RoundedCornerShape(6.dp)
                         Surface(
                             onClick = { showClassInfoDialog = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .cardBackdropBlur(classActionShape),
+                            shape = classActionShape,
                             color = MaterialTheme.colorScheme.surfaceContainerLow
                         ) {
                             Row(
@@ -395,10 +404,13 @@ fun SettingsScreen(
                             }
                         }
 
+                        val tokenActionShape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 6.dp, bottomEnd = 24.dp)
                         Surface(
                             onClick = { showTokenDialog = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 6.dp, bottomEnd = 24.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .cardBackdropBlur(tokenActionShape),
+                            shape = tokenActionShape,
                             color = MaterialTheme.colorScheme.surfaceContainerLow
                         ) {
                             Row(

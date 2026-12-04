@@ -140,12 +140,14 @@ fun DockSearchBar(
                 )
         ) {
             val displayResults = if (results.isNotEmpty()) results else lastNonEmptyResults
+            val resultsShape = RoundedCornerShape(24.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 260.dp)
+                    .cardBackdropBlur(resultsShape)
                     .animateContentSize(animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f)),
-                shape = RoundedCornerShape(24.dp),
+                shape = resultsShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shadowElevation = 6.dp,
                 border = borderStroke
@@ -217,7 +219,8 @@ fun DockSearchBar(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp),
+                .height(58.dp)
+                .cardBackdropBlur(CircleShape),
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             shadowElevation = 6.dp,

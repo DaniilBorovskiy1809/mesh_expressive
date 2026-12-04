@@ -493,7 +493,8 @@ fun HomeworkContent(
                                 )
                                 Surface(
                                     shape = PillShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.cardBackdropBlur(PillShape)
                                 ) {
                                     Text(
                                         text = "${entry.count}",

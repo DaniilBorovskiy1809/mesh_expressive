@@ -761,6 +761,7 @@ private fun SkillGroupHeader(
         }
 
         Surface(
+            modifier = Modifier.cardBackdropBlur(PillShape),
             shape = PillShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {

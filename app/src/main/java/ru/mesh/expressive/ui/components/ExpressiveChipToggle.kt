@@ -87,6 +87,7 @@ fun <T> ExpressiveChipSegmentedToggle(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         modifier = modifier
+            .cardBackdropBlur(RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
             .pointerInput(items, selectedIndex) {
                 detectHorizontalDragGestures(

@@ -124,7 +124,11 @@ fun MeshExpressiveTheme(
             surfaceContainer = amoledColorScheme.surfaceContainer.copy(alpha = clampedAlpha),
             surfaceContainerHigh = amoledColorScheme.surfaceContainerHigh.copy(alpha = clampedAlpha),
             surfaceContainerHighest = amoledColorScheme.surfaceContainerHighest.copy(alpha = clampedAlpha),
-            surfaceVariant = amoledColorScheme.surfaceVariant.copy(alpha = clampedAlpha)
+            surfaceVariant = amoledColorScheme.surfaceVariant.copy(alpha = clampedAlpha),
+            primaryContainer = amoledColorScheme.primaryContainer.copy(alpha = clampedAlpha),
+            secondaryContainer = amoledColorScheme.secondaryContainer.copy(alpha = clampedAlpha),
+            tertiaryContainer = amoledColorScheme.tertiaryContainer.copy(alpha = clampedAlpha),
+            errorContainer = amoledColorScheme.errorContainer.copy(alpha = clampedAlpha)
         )
     } else {
         amoledColorScheme

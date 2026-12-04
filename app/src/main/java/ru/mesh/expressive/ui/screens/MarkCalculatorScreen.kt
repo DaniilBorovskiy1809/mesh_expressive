@@ -48,6 +48,7 @@ import ru.mesh.expressive.data.model.MarkItem
 import ru.mesh.expressive.data.model.RoundingLimits
 import ru.mesh.expressive.data.model.SubjectSummary
 import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.components.formatWeightSuperscript
 import ru.mesh.expressive.ui.theme.MeshExpressiveTheme
 import ru.mesh.expressive.ui.theme.PillShape
@@ -202,10 +203,13 @@ fun MarkCalculatorContent(
             )
 
             // 2. Quick Add Sandbox
+            val sandboxCardShape = RoundedCornerShape(22.dp)
             Surface(
-                shape = RoundedCornerShape(22.dp),
+                shape = sandboxCardShape,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .cardBackdropBlur(sandboxCardShape)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -337,10 +341,13 @@ fun MarkCalculatorContent(
 
             // 3. Outcomes Matrix & Safety Margin
             if (simResult.goalHints.isNotEmpty() || simResult.safetyMargin != null) {
+                val matrixCardShape = RoundedCornerShape(22.dp)
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = matrixCardShape,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(matrixCardShape)
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -427,10 +434,13 @@ fun MarkCalculatorContent(
             }
 
             // 4. Interactive Existing Marks
+            val existingMarksCardShape = RoundedCornerShape(22.dp)
             Surface(
-                shape = RoundedCornerShape(22.dp),
+                shape = existingMarksCardShape,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .cardBackdropBlur(existingMarksCardShape)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -556,10 +566,13 @@ private fun HeroSimulationCard(
     val animGradeBg by animateColorAsState(targetValue = gradeBg, label = "gradeBg")
     val animGradeFg by animateColorAsState(targetValue = gradeFg, label = "gradeFg")
 
+    val heroCardShape = RoundedCornerShape(24.dp)
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = heroCardShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(heroCardShape)
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
