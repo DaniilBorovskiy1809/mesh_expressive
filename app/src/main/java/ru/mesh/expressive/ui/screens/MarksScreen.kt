@@ -288,7 +288,9 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                 // 1. GPA Hero Card (динамический средний балл за выбранный период)
                 item(key = "gpa_hero_card") {
                     Card(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .cardBackdropBlur(ExpressiveHeroShape),
                         shape = ExpressiveHeroShape,
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer

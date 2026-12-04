@@ -48,6 +48,7 @@ import ru.mesh.expressive.data.remote.StudentCardSchoolDTO
 import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3CircularWavyLoader
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import java.time.Instant
@@ -213,10 +214,13 @@ fun StudentCardContent(
                         )
                     }
                     item {
+                        val noteShape = RoundedCornerShape(16.dp)
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = noteShape,
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .cardBackdropBlur(noteShape)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -268,7 +272,9 @@ private fun StudentCardHero(card: StudentCardDTO) {
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveHeroShape),
         shape = ExpressiveHeroShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -519,6 +525,7 @@ private fun StudentCardQrSection(
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveCardShape)
             .animateContentSize(animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f)),
         shape = ExpressiveCardShape,
         colors = CardDefaults.cardColors(

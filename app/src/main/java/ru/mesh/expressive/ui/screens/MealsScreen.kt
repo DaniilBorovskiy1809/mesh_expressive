@@ -35,6 +35,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 
@@ -71,7 +72,9 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
         // Hero Moskvionok Card
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .cardBackdropBlur(ExpressiveHeroShape),
                 shape = ExpressiveHeroShape,
                 colors = CardDefaults.cardColors(
                     containerColor = MoskvionokBlueContainer
@@ -169,7 +172,9 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
         // Canteen Status Section
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .cardBackdropBlur(ExpressiveCardShape),
                 shape = ExpressiveCardShape,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -244,7 +249,9 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
                     else -> "Заказан"
                 }
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(ExpressiveCardShape),
                     shape = ExpressiveCardShape,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -341,7 +348,9 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
         } else {
             items(meals.transactions) { tx ->
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(ExpressiveCardShape),
                     shape = ExpressiveCardShape,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -449,7 +458,9 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
                 } else {
                     todayMenu.forEach { menu ->
                         Surface(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .cardBackdropBlur(ExpressiveCardShape),
                             shape = ExpressiveCardShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {

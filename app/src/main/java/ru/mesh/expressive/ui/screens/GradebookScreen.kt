@@ -32,6 +32,7 @@ import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3CircularWavyLoader
 import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import java.time.LocalDate
@@ -348,7 +349,9 @@ private fun GradebookHeroCard(
     onDownloadPdf: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveHeroShape),
         shape = ExpressiveHeroShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -476,6 +479,7 @@ private fun GradebookSubjectRow(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
+            .cardBackdropBlur(shape)
             .animateContentSize(animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f))
     ) {
         Column(
@@ -567,10 +571,13 @@ private fun GradebookGiaFormRow(
     count: Int
 ) {
     val markDisplay = remember(form.mark) { formatAttestationMark(form.mark) }
+    val shape = expressiveSheetSegmentShape(index, count)
     Surface(
-        shape = expressiveSheetSegmentShape(index, count),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(shape)
     ) {
         Column(
             modifier = Modifier
@@ -617,7 +624,9 @@ private fun GradebookGiaFormRow(
 @Composable
 private fun GradebookDiplomaCard(diploma: AttestationDiplomaDTO) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveCardShape),
         shape = ExpressiveCardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)

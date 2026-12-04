@@ -61,6 +61,7 @@ import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressiveHomeworkSegmentCard
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.components.computeNextSchoolDayInfo
 import ru.mesh.expressive.ui.components.matchesNextSchoolDay
 import ru.mesh.expressive.ui.components.matchesToday
@@ -300,7 +301,8 @@ fun HomeworkContent(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 10.dp),
+                        .padding(bottom = 10.dp)
+                        .cardBackdropBlur(ExpressiveHeroShape),
                     shape = ExpressiveHeroShape,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer

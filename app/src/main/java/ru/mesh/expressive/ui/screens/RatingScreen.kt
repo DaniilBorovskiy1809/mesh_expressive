@@ -40,6 +40,7 @@ import ru.mesh.expressive.data.model.SubjectSummary
 import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import ru.mesh.expressive.ui.viewmodel.RatingPeriodMode
@@ -302,7 +303,9 @@ internal fun RatingScreenContent(
             // 1. Hero Rating Card
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(ExpressiveHeroShape),
                     shape = ExpressiveHeroShape,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -506,7 +509,9 @@ internal fun RatingScreenContent(
                 item {
                     if (selectedRatingSubjectId != null) {
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .cardBackdropBlur(ExpressiveCardShape),
                             shape = ExpressiveCardShape,
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                         ) {
@@ -691,7 +696,9 @@ private fun StackedRankBarRow(
     }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(rowShape),
         shape = rowShape,
         color = containerBg
     ) {

@@ -123,7 +123,8 @@ fun <T> M3ConnectedButtonGroup(
                     onItemSelected(item)
                 }
             },
-            modifier = if (vertical) Modifier.fillMaxWidth().height(42.dp) else Modifier.height(40.dp),
+            modifier = (if (vertical) Modifier.fillMaxWidth().height(42.dp) else Modifier.height(40.dp))
+                .then(if (!isSelected) Modifier.cardBackdropBlur(shape) else Modifier),
             shape = shape,
             color = containerColor,
             border = null

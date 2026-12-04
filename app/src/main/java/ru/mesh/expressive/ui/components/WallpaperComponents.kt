@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
@@ -91,6 +92,7 @@ import kotlin.math.roundToInt
 
 data class BlurredWallpaperState(
     val bitmap: ImageBitmap? = null,
+    val androidBitmap: Bitmap? = null,
     val dimColor: Color = Color.Transparent,
     val screenWidthPx: Int = 1,
     val screenHeightPx: Int = 1
@@ -196,12 +198,14 @@ fun rememberBlurredWallpaperState(
     wallpaperPath: String?,
     dimAlpha: Float,
     blurRadius: Float,
-    isDarkTheme: Boolean
+    isDarkTheme: Boolean,
+    targetWidthPx: Int = 0,
+    targetHeightPx: Int = 0
 ): BlurredWallpaperState {
     val context = LocalContext.current
     val dm = context.resources.displayMetrics
-    val screenW = dm.widthPixels.coerceAtLeast(1)
-    val screenH = dm.heightPixels.coerceAtLeast(1)
+    val screenW = (if (targetWidthPx > 0) targetWidthPx else dm.widthPixels).coerceAtLeast(1)
+    val screenH = (if (targetHeightPx > 0) targetHeightPx else dm.heightPixels).coerceAtLeast(1)
 
     val scrimColor = if (isDarkTheme) {
         Color.Black.copy(alpha = dimAlpha.coerceIn(0f, 1f))
@@ -209,24 +213,27 @@ fun rememberBlurredWallpaperState(
         Color.White.copy(alpha = (dimAlpha * 0.85f).coerceIn(0f, 1f))
     }
 
+    var blurredAndroidBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var blurredBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
 
     LaunchedEffect(wallpaperPath, blurRadius, screenW, screenH) {
         if (wallpaperPath.isNullOrBlank() || blurRadius <= 0.5f) {
+            blurredAndroidBitmap = null
             blurredBitmap = null
             return@LaunchedEffect
         }
         val file = File(wallpaperPath)
         if (!file.exists()) {
+            blurredAndroidBitmap = null
             blurredBitmap = null
             return@LaunchedEffect
         }
-        blurredBitmap = withContext(Dispatchers.Default) {
+        val result = withContext(Dispatchers.Default) {
             runCatching {
-                // Downscale to ~1/4 screen size for fast 60fps backdrop crop + smooth blur
-                val scale = 0.25f
-                val targetW = (screenW * scale).roundToInt().coerceIn(64, 540)
-                val targetH = (screenH * scale).roundToInt().coerceIn(64, 960)
+                val maxSide = max(screenW, screenH).coerceAtLeast(1)
+                val scale = min(0.5f, 1080f / maxSide)
+                val targetW = (screenW * scale).roundToInt().coerceAtLeast(64)
+                val targetH = (screenH * scale).roundToInt().coerceAtLeast(64)
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.absolutePath, opts)
                 var sample = 1
@@ -238,25 +245,48 @@ fun rememberBlurredWallpaperState(
                     inPreferredConfig = Bitmap.Config.ARGB_8888
                 }
                 val raw = BitmapFactory.decodeFile(file.absolutePath, decOpts) ?: return@runCatching null
-                val cropRatio = max(targetW.toFloat() / raw.width, targetH.toFloat() / raw.height)
-                val scaledW = (raw.width * cropRatio).roundToInt().coerceAtLeast(targetW)
-                val scaledH = (raw.height * cropRatio).roundToInt().coerceAtLeast(targetH)
-                val scaled = Bitmap.createScaledBitmap(raw, scaledW, scaledH, true)
-                if (scaled !== raw) raw.recycle()
-                val cropX = ((scaledW - targetW) / 2).coerceAtLeast(0)
-                val cropY = ((scaledH - targetH) / 2).coerceAtLeast(0)
-                val cropped = Bitmap.createBitmap(scaled, cropX, cropY, targetW, targetH)
-                if (cropped !== scaled) scaled.recycle()
-                val r = (blurRadius * 0.6f).roundToInt().coerceIn(1, 25)
+                val exifRot = runCatching {
+                    when (ExifInterface(file.absolutePath).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                        else -> 0f
+                    }
+                }.getOrDefault(0f)
+                val oriented = if (exifRot != 0f) {
+                    val rotM = Matrix().apply { postRotate(exifRot) }
+                    val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, rotM, true)
+                    if (rotated !== raw) raw.recycle()
+                    rotated
+                } else {
+                    raw
+                }
+                val cropRatio = max(targetW.toFloat() / oriented.width, targetH.toFloat() / oriented.height)
+                val drawW = oriented.width * cropRatio
+                val drawH = oriented.height * cropRatio
+                val dx = (targetW - drawW) * 0.5f
+                val dy = (targetH - drawH) * 0.5f
+                val cropped = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(cropped)
+                val cropMatrix = Matrix().apply {
+                    postScale(cropRatio, cropRatio)
+                    postTranslate(dx, dy)
+                }
+                canvas.drawBitmap(oriented, cropMatrix, Paint(Paint.FILTER_BITMAP_FLAG))
+                oriented.recycle()
+                val r = (blurRadius * (scale * 2.4f)).roundToInt().coerceIn(1, 35)
                 stackBlurInPlace(cropped, r)
-                cropped.asImageBitmap()
+                cropped
             }.getOrNull()
         }
+        blurredAndroidBitmap = result
+        blurredBitmap = result?.asImageBitmap()
     }
 
-    return remember(blurredBitmap, scrimColor, screenW, screenH) {
+    return remember(blurredBitmap, blurredAndroidBitmap, scrimColor, screenW, screenH) {
         BlurredWallpaperState(
             bitmap = blurredBitmap,
+            androidBitmap = blurredAndroidBitmap,
             dimColor = scrimColor,
             screenWidthPx = screenW,
             screenHeightPx = screenH
@@ -264,9 +294,11 @@ fun rememberBlurredWallpaperState(
     }
 }
 
+private val backdropBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
 fun Modifier.cardBackdropBlur(shape: Shape): Modifier = composed {
     val state = LocalBlurredWallpaper.current
-    val bmp = state.bitmap ?: return@composed this
+    val bmp = state.androidBitmap ?: return@composed this
     var posInRoot by remember { mutableStateOf(Offset.Zero) }
     this
         .onGloballyPositioned { coords ->
@@ -274,19 +306,17 @@ fun Modifier.cardBackdropBlur(shape: Shape): Modifier = composed {
         }
         .clip(shape)
         .drawBehind {
-            val scaleX = bmp.width.toFloat() / state.screenWidthPx.toFloat()
-            val scaleY = bmp.height.toFloat() / state.screenHeightPx.toFloat()
-            val sx = (posInRoot.x * scaleX).roundToInt().coerceIn(0, bmp.width - 1)
-            val sy = (posInRoot.y * scaleY).roundToInt().coerceIn(0, bmp.height - 1)
-            val sw = (size.width * scaleX).roundToInt().coerceIn(1, bmp.width - sx)
-            val sh = (size.height * scaleY).roundToInt().coerceIn(1, bmp.height - sy)
-            drawImage(
-                image = bmp,
-                srcOffset = IntOffset(sx, sy),
-                srcSize = IntSize(sw, sh),
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
-            )
+            val native = drawContext.canvas.nativeCanvas
+            val saveCount = native.save()
+            try {
+                val scaleX = state.screenWidthPx.toFloat() / bmp.width.toFloat().coerceAtLeast(1f)
+                val scaleY = state.screenHeightPx.toFloat() / bmp.height.toFloat().coerceAtLeast(1f)
+                native.translate(-posInRoot.x, -posInRoot.y)
+                native.scale(scaleX, scaleY)
+                native.drawBitmap(bmp, 0f, 0f, backdropBitmapPaint)
+            } finally {
+                native.restoreToCount(saveCount)
+            }
             if (state.dimColor.alpha > 0f) {
                 drawRect(state.dimColor)
             }

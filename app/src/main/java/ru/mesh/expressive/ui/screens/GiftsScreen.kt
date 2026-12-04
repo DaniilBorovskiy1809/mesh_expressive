@@ -36,6 +36,7 @@ import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3CircularWavyLoader
 import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
 import ru.mesh.expressive.ui.components.M3WavyProgressIndicator
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 
@@ -170,9 +171,12 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
         ) {
             // 1. Stars Balance & Level Hero Card
             item {
+                val heroShape = RoundedCornerShape(28.dp)
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(heroShape),
+                    shape = heroShape,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer
                     )
@@ -282,9 +286,12 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                 GiftsTabMode.SHOWCASE -> {
                     // Send Gift Hero Banner
                     item {
+                        val sendBannerShape = RoundedCornerShape(20.dp)
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .cardBackdropBlur(sendBannerShape),
+                            shape = sendBannerShape,
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer
                             )
@@ -404,7 +411,9 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                     // Auto-Submit Quests Card
                     item {
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .cardBackdropBlur(ExpressiveCardShape),
                             shape = ExpressiveCardShape,
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.tertiaryContainer
@@ -490,11 +499,14 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                     }
                                 }
                             }
+                            val workCardShape = RoundedCornerShape(20.dp)
                             Card(
                                 onClick = onWorkClick,
                                 enabled = workStatus != WorkExecutionStatus.COMPLETED && !isBusy,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(20.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .cardBackdropBlur(workCardShape),
+                                shape = workCardShape,
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                                     disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -628,7 +640,9 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                     // Developer Infinite Stars Toggle
                     item {
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .cardBackdropBlur(ExpressiveCardShape),
                             shape = ExpressiveCardShape,
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
@@ -706,9 +720,12 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                     // 2. Выбор человека / одноклассника / ввод PID
                     if (feedFilter == FeedFilterMode.BY_PERSON) {
                         item {
+                            val personCardShape = RoundedCornerShape(20.dp)
                             Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(20.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .cardBackdropBlur(personCardShape),
+                                shape = personCardShape,
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                                 )
@@ -837,9 +854,12 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                         }
                     } else {
                         items(filteredFeed) { gift ->
+                            val feedCardShape = RoundedCornerShape(20.dp)
                             Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(20.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .cardBackdropBlur(feedCardShape),
+                                shape = feedCardShape,
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                                 )
@@ -995,9 +1015,12 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                         }
                     } else {
                         items(starLeaders) { leader ->
+                            val leaderCardShape = RoundedCornerShape(20.dp)
                             Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(20.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .cardBackdropBlur(leaderCardShape),
+                                shape = leaderCardShape,
                                 colors = CardDefaults.cardColors(
                                     containerColor = if (leader.isCurrentUser)
                                         MaterialTheme.colorScheme.primaryContainer
@@ -1139,11 +1162,13 @@ fun ShowcaseGiftCard(
     val context = LocalContext.current
     val animUrl = gift.animationUrl ?: gift.iconName
 
+    val showcaseShape = RoundedCornerShape(20.dp)
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .cardBackdropBlur(showcaseShape)
             .clickable { onSendClick() },
-        shape = RoundedCornerShape(20.dp),
+        shape = showcaseShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )

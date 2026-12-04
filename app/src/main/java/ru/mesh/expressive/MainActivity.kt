@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -192,11 +193,14 @@ class MainActivity : ComponentActivity() {
             val wallpaperBlur by mainViewModel.wallpaperBlur.collectAsState()
             val isTranslucentCards by mainViewModel.isTranslucentCards.collectAsState()
             val cardOpacity by mainViewModel.cardOpacity.collectAsState()
+            var rootBoxSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
             val blurredWallpaperState = ru.mesh.expressive.ui.components.rememberBlurredWallpaperState(
                 wallpaperPath = wallpaperPath,
                 dimAlpha = wallpaperDim,
                 blurRadius = wallpaperBlur,
-                isDarkTheme = useDarkTheme
+                isDarkTheme = useDarkTheme,
+                targetWidthPx = rootBoxSize.width,
+                targetHeightPx = rootBoxSize.height
             )
             val liveBackdropBlurState = ru.mesh.expressive.ui.components.rememberLiveBackdropBlurState(wallpaperBlur)
 
@@ -222,7 +226,11 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxSize(),
                             color = MaterialTheme.colorScheme.background
                         ) {
-                            Box(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .onSizeChanged { rootBoxSize = it }
+                            ) {
                                 if (!wallpaperPath.isNullOrBlank()) {
                                     ru.mesh.expressive.ui.components.WallpaperBackground(
                                         wallpaperPath = wallpaperPath,
@@ -573,11 +581,14 @@ fun MeshMainApp(
                 Scaffold(
                     topBar = {
                         if (prevTab != MainTab.AUTH) {
+                            val topBarShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
                             Surface(
-                                shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
+                                shape = topBarShape,
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                                 shadowElevation = 3.dp,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .cardBackdropBlur(topBarShape)
                             ) {
                                 CenterAlignedTopAppBar(
                                     title = {
@@ -954,12 +965,14 @@ fun MeshMainApp(
                 if (currentTab != MainTab.AUTH) {
                     val headerRampPx = with(density) { 44.dp.toPx() }
                     val headerOverscrollPx = with(density) { 48.dp.toPx() }
+                    val topBarShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
                     Surface(
-                        shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
+                        shape = topBarShape,
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shadowElevation = 3.dp,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .cardBackdropBlur(topBarShape)
                             .pullDownTopMenuFromHeader(
                                 enabled = isTopMenu && !isDashboardEditMode && !hasModalScreen,
                                 state = topMenuState,

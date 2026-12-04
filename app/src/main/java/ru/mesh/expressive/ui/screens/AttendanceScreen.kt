@@ -32,6 +32,7 @@ import ru.mesh.expressive.data.model.EmiasRecord
 import ru.mesh.expressive.data.model.PlannedAbsenceItem
 import ru.mesh.expressive.data.model.SchoolVisitRecord
 import ru.mesh.expressive.ui.components.ExpressiveEmptyState
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 
@@ -85,6 +86,7 @@ fun AttendanceScreen(viewModel: MeshMainViewModel) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .cardBackdropBlur(ExpressiveHeroShape)
                         .clip(ExpressiveHeroShape)
                         .clickable { showPlannedSheet = true },
                     shape = ExpressiveHeroShape,
@@ -171,7 +173,9 @@ fun AttendanceScreen(viewModel: MeshMainViewModel) {
         // 2. Статистика посещаемости (Честные факты)
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .cardBackdropBlur(ExpressiveCardShape),
                 shape = ExpressiveCardShape,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -354,9 +358,12 @@ fun AttendanceScreen(viewModel: MeshMainViewModel) {
 
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 attendance.plannedAbsences.forEachIndexed { idx, planned ->
+                    val itemShape = expressiveSheetSegmentShape(idx, attendance.plannedAbsences.size)
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = expressiveSheetSegmentShape(idx, attendance.plannedAbsences.size),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .cardBackdropBlur(itemShape),
+                        shape = itemShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -445,7 +452,9 @@ fun AttendanceScreen(viewModel: MeshMainViewModel) {
 @Composable
 fun DailyAttendanceTimelineCard(record: AttendanceDayRecord) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveCardShape),
         shape = ExpressiveCardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -774,7 +783,9 @@ fun MoskvenokTurnstileRow(visit: SchoolVisitRecord) {
 @Composable
 fun EmiasCertificateCard(cert: EmiasRecord) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveCardShape),
         shape = ExpressiveCardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow

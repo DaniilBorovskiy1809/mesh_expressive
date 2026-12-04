@@ -118,6 +118,7 @@ import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressiveIconButton
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.components.M3WavyProgressIndicator
 import ru.mesh.expressive.ui.components.formatMarkBadgeText
 import ru.mesh.expressive.ui.components.getMarkPlaqueColors
@@ -696,7 +697,8 @@ private fun WorkbookActiveLessonCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 10.dp),
+            .padding(bottom = 10.dp)
+            .cardBackdropBlur(ExpressiveCardShape),
         shape = ExpressiveCardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -1149,7 +1151,8 @@ private fun WorkbookHeroCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp),
+            .padding(bottom = 12.dp)
+            .cardBackdropBlur(ExpressiveHeroShape),
         shape = ExpressiveHeroShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -1319,6 +1322,7 @@ private fun WorkbookLatestWorkRow(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .cardBackdropBlur(shape)
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
@@ -1393,6 +1397,7 @@ private fun WorkbookSubjectWorkRow(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .cardBackdropBlur(shape)
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
@@ -1504,7 +1509,8 @@ private fun WorkbookLoadingCard(text: String) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(vertical = 8.dp)
+            .cardBackdropBlur(ExpressiveCardShape),
         shape = ExpressiveCardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -1535,7 +1541,8 @@ private fun WorkbookErrorCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(vertical = 8.dp)
+            .cardBackdropBlur(ExpressiveCardShape),
         shape = ExpressiveCardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)

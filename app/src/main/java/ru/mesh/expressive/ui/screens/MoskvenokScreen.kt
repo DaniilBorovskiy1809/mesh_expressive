@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.viewmodel.MainTab
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import java.util.Locale
@@ -158,7 +159,9 @@ fun MoskvenokScreen(viewModel: MeshMainViewModel) {
 @Composable
 private fun MoskvenokHeaderCard() {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(RoundedCornerShape(28.dp)),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -197,7 +200,9 @@ private fun MoskvenokHeaderCard() {
 @Composable
 private fun MoskvenokCookieOnlyCard(onOpenAuth: () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(RoundedCornerShape(28.dp)),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -244,7 +249,12 @@ private fun MoskvenokCookieOnlyCard(onOpenAuth: () -> Unit) {
 
 @Composable
 private fun MoskvenokLoadingCard() {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(RoundedCornerShape(24.dp)),
+        shape = RoundedCornerShape(24.dp)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -264,7 +274,12 @@ private fun MoskvenokProcessingCard(
     onRefresh: () -> Unit,
     onOpenAuth: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(RoundedCornerShape(24.dp)),
+        shape = RoundedCornerShape(24.dp)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -307,7 +322,12 @@ private fun MoskvenokEnableCard(
     onEnable: () -> Unit,
     onRetry: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(RoundedCornerShape(24.dp)),
+        shape = RoundedCornerShape(24.dp)
+    ) {
         Column(modifier = Modifier.padding(22.dp)) {
             Text(
                 text = "Карта ещё не подключена",
@@ -372,7 +392,12 @@ private fun MoskvenokQrCard(
     isRefreshing: Boolean,
     onRefresh: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(RoundedCornerShape(24.dp)),
+        shape = RoundedCornerShape(24.dp)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -451,7 +476,12 @@ private fun MoskvenokQrCard(
 
 @Composable
 private fun MoskvenokFieldsCard(fields: List<Pair<String, String>>) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(RoundedCornerShape(24.dp)),
+        shape = RoundedCornerShape(24.dp)
+    ) {
         Column(modifier = Modifier.padding(20.dp)) {
             Text(
                 text = "Данные документа",
@@ -486,7 +516,12 @@ private fun MoskvenokFieldsCard(fields: List<Pair<String, String>>) {
 
 @Composable
 private fun MoskvenokErrorCard(message: String, onRetry: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(RoundedCornerShape(24.dp)),
+        shape = RoundedCornerShape(24.dp)
+    ) {
         Column(modifier = Modifier.padding(20.dp)) {
             Text(
                 text = "Не удалось обновить QR",

@@ -2589,8 +2589,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 evResp.body()!!.response.orEmpty().forEach { ev ->
                                     val evStart = ev.startAt ?: ""
                                     val evDate = if (evStart.length >= 10) evStart.substring(0, 10) else todayStr
+                                    val evStartTime = if (evStart.length >= 16) evStart.substring(11, 16) else ""
                                     val evRoom = ev.roomNumber?.takeIf { it.isNotBlank() }?.let { "Каб. $it" }
-                                        ?: ev.roomName?.takeIf { it.isNotBlank() }
+                                        ?: ev.roomName?.takeIf { it.isNotBlank() && !it.equals("Колледж", ignoreCase = true) }
                                         ?: ""
                                     val evHwDesc = ev.homework?.descriptions?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct()?.joinToString("; ")?.ifBlank { null }
                                     val eventMatCount = (ev.homework?.materials?.let { (it.countHomework ?: 0) + (it.countLearn ?: 0) + (it.countExecute ?: 0) } ?: 0) +
@@ -2619,15 +2620,22 @@ class MeshRepository(val sessionManager: SessionManager) {
                                         )
                                     }
                                     val dayList = eventMap[evDate]
-                                    if (dayList != null && (!evHwDesc.isNullOrBlank() || evRoom.isNotBlank())) {
-                                        val matchIdx = dayList.indexOfFirst {
-                                            (ev.id != null && it.id == ev.id.toString()) ||
-                                                it.subject.equals(ev.subjectName, ignoreCase = true)
+                                    if (dayList != null) {
+                                        val exactMatches = dayList.indices.filter { idx ->
+                                            val item = dayList[idx]
+                                            (ev.id != null && item.id == ev.id.toString()) ||
+                                                (evStartTime.isNotBlank() && item.startTime == evStartTime && item.subject.equals(ev.subjectName, ignoreCase = true))
                                         }
-                                        if (matchIdx >= 0) {
+                                        val targetIndices = exactMatches.ifEmpty {
+                                            dayList.indices.filter { idx ->
+                                                dayList[idx].subject.equals(ev.subjectName, ignoreCase = true)
+                                            }
+                                        }
+                                        targetIndices.forEach { matchIdx ->
                                             val cur = dayList[matchIdx]
+                                            val cleanedCurRoom = if (cur.room.equals("Колледж", ignoreCase = true)) "" else cur.room
                                             dayList[matchIdx] = cur.copy(
-                                                room = if (cur.room.isBlank() || cur.room.equals("Колледж", ignoreCase = true)) evRoom.ifBlank { cur.room } else cur.room,
+                                                room = if (cleanedCurRoom.isBlank()) evRoom else cleanedCurRoom,
                                                 homework = if (cur.homework.isNullOrBlank() && !evHwDesc.isNullOrBlank()) evHwDesc else cur.homework,
                                                 materialsCount = maxOf(cur.materialsCount, eventMatCount)
                                             )

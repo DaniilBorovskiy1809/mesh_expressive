@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import ru.mesh.expressive.ui.theme.ExpressiveBottomSheetShape
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -226,7 +227,8 @@ fun CirclesContent(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 10.dp),
+                        .padding(bottom = 10.dp)
+                        .cardBackdropBlur(ExpressiveHeroShape),
                     shape = ExpressiveHeroShape,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -305,7 +307,8 @@ fun CirclesContent(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 10.dp),
+                        .padding(bottom = 10.dp)
+                        .cardBackdropBlur(PillShape),
                     shape = PillShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
@@ -538,12 +541,14 @@ private fun AeGroupSegmentCard(
     groupSize: Int,
     onLookupId: () -> Unit
 ) {
+    val cardShape = expressiveSheetSegmentShape(indexInGroup, groupSize)
     Surface(
         onClick = onLookupId,
-        shape = expressiveSheetSegmentShape(indexInGroup, groupSize),
+        shape = cardShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
+            .cardBackdropBlur(cardShape)
             .animateContentSize(spring(dampingRatio = 0.9f, stiffness = 700f))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -621,12 +626,14 @@ private fun CircleCatalogSegmentCard(
         else -> "Платно"
     }
 
+    val cardShape = expressiveSheetSegmentShape(indexInGroup, groupSize)
     Surface(
         onClick = onClick,
-        shape = expressiveSheetSegmentShape(indexInGroup, groupSize),
+        shape = cardShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
+            .cardBackdropBlur(cardShape)
             .animateContentSize(spring(dampingRatio = 0.9f, stiffness = 700f))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -881,6 +888,7 @@ private fun CircleDetailBottomSheet(
 
             circle.financingDescription?.takeIf { it.isNotBlank() }?.let { fin ->
                 Surface(
+                    modifier = Modifier.cardBackdropBlur(ExpressiveCardShape),
                     shape = ExpressiveCardShape,
                     color = MaterialTheme.colorScheme.surfaceContainer
                 ) {
@@ -911,6 +919,7 @@ private fun CircleDetailBottomSheet(
             val contact = circle.contacts.orEmpty().firstOrNull()
             if (!orgName.isNullOrBlank() || !addr.isNullOrBlank() || contact != null) {
                 Surface(
+                    modifier = Modifier.cardBackdropBlur(ExpressiveCardShape),
                     shape = ExpressiveCardShape,
                     color = MaterialTheme.colorScheme.surfaceContainer
                 ) {
@@ -965,6 +974,7 @@ private fun CircleDetailBottomSheet(
 
             if (circle.slots.orEmpty().isNotEmpty()) {
                 Surface(
+                    modifier = Modifier.cardBackdropBlur(ExpressiveCardShape),
                     shape = ExpressiveCardShape,
                     color = MaterialTheme.colorScheme.surfaceContainer
                 ) {

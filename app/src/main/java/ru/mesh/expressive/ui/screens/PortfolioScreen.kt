@@ -35,6 +35,7 @@ import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
 import ru.mesh.expressive.ui.components.M3WavyProgressIndicator
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.components.expressiveBounceClick
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
@@ -215,7 +216,9 @@ private fun PortfolioStudyCombinedTab(
                 Surface(
                     shape = ExpressiveCardShape,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(ExpressiveCardShape)
                 ) {
                     Text(
                         text = "Участия во ВсОШ, МОШ и других олимпиадах появятся здесь",
@@ -243,7 +246,8 @@ private fun PortfolioStudyCombinedTab(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .expressiveBounceClick(onClick = onOpenAllExams),
+                        .expressiveBounceClick(onClick = onOpenAllExams)
+                        .cardBackdropBlur(ExpressiveCardShape),
                     shape = ExpressiveCardShape,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
@@ -294,7 +298,8 @@ private fun PortfolioStudyCombinedTab(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .expressiveBounceClick(onClick = onOpenAllExams),
+                        .expressiveBounceClick(onClick = onOpenAllExams)
+                        .cardBackdropBlur(ExpressiveCardShape),
                     shape = ExpressiveCardShape,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
@@ -379,7 +384,9 @@ private fun DiagnosticRatingCard(diag: PortfolioDiagnosticItem, isDark: Boolean)
         else -> if (isDark) ScoreRedDark else ScoreRedLight
     }
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveCardShape),
         shape = ExpressiveCardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
@@ -745,7 +752,9 @@ private fun PortfolioEntityDetailsFullScreen(
                         } else 0f
 
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .cardBackdropBlur(ExpressiveHeroShape),
                             shape = ExpressiveHeroShape,
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                         ) {
@@ -787,7 +796,9 @@ private fun PortfolioEntityDetailsFullScreen(
                     if (effectiveStages.isNotEmpty()) {
                         item {
                             Card(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .cardBackdropBlur(ExpressiveCardShape),
                                 shape = ExpressiveCardShape,
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                             ) {
@@ -892,15 +903,18 @@ private fun PortfolioEntityDetailsFullScreen(
                                 fields.forEachIndexed { idx, (k, v) ->
                                     val topR = if (idx == 0) 20.dp else 6.dp
                                     val botR = if (idx == fields.lastIndex) 20.dp else 6.dp
+                                    val fieldShape = RoundedCornerShape(
+                                        topStart = topR,
+                                        topEnd = topR,
+                                        bottomStart = botR,
+                                        bottomEnd = botR
+                                    )
                                     Surface(
-                                        shape = RoundedCornerShape(
-                                            topStart = topR,
-                                            topEnd = topR,
-                                            bottomStart = botR,
-                                            bottomEnd = botR
-                                        ),
+                                        shape = fieldShape,
                                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .cardBackdropBlur(fieldShape)
                                     ) {
                                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                                             Text(
@@ -980,7 +994,9 @@ private fun PortfolioEntityDetailsFullScreen(
 @Composable
 private fun RewardAccentCard(item: PortfolioAchievementItem, rewardNumber: String) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveCardShape),
         shape = ExpressiveCardShape,
         colors = CardDefaults.cardColors(containerColor = StarGoldContainer)
     ) {
@@ -1028,7 +1044,9 @@ private fun PortfolioHeroCard(
     progress: Float
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveHeroShape),
         shape = ExpressiveHeroShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
     ) {
@@ -1094,7 +1112,8 @@ fun PortfolioAchievementCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .expressiveBounceClick(onClick = onClick),
+            .expressiveBounceClick(onClick = onClick)
+            .cardBackdropBlur(ExpressiveCardShape),
         shape = ExpressiveCardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {

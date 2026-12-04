@@ -48,6 +48,7 @@ import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
 import ru.mesh.expressive.ui.components.M3WavyProgressIndicator
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.*
 import kotlin.math.roundToInt
 
@@ -241,7 +242,9 @@ fun SoftSkillsScreenContent(
                     Surface(
                         shape = ExpressiveCardShape,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .cardBackdropBlur(ExpressiveCardShape)
                     ) {
                         Column(
                             modifier = Modifier
@@ -370,7 +373,9 @@ private fun SoftSkillsHeroCard(
     val period = state.selectedPeriod
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveHeroShape),
         shape = ExpressiveHeroShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -571,10 +576,13 @@ private fun TeacherDeanonSection(
         }
 
         if (teachers.isEmpty()) {
+            val emptyTeachersShape = RoundedCornerShape(16.dp)
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = emptyTeachersShape,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .cardBackdropBlur(emptyTeachersShape)
             ) {
                 Text(
                     text = "В этом периоде нет учителей, оценивших навыки.",
@@ -591,12 +599,14 @@ private fun TeacherDeanonSection(
                 // Card 0: All Teachers Summary
                 item(key = "teacher_all") {
                     val isSelected = selectedStaffId == null
+                    val cardShape = RoundedCornerShape(18.dp)
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = cardShape,
                         color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                         border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
                         modifier = Modifier
                             .width(210.dp)
+                            .cardBackdropBlur(cardShape)
                             .clickable { onSelectTeacher(null) }
                     ) {
                         Column(
@@ -652,12 +662,14 @@ private fun TeacherDeanonSection(
                     val scoreColor = teacher.averageWeight
                         ?.let { semanticScoreColor(it.roundToInt(), isDark) }
                         ?: MaterialTheme.colorScheme.outline
+                    val teacherCardShape = RoundedCornerShape(18.dp)
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = teacherCardShape,
                         color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                         border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
                         modifier = Modifier
                             .width(248.dp)
+                            .cardBackdropBlur(teacherCardShape)
                             .clickable { onSelectTeacher(teacher.staffId) }
                     ) {
                         Column(
@@ -780,10 +792,13 @@ private fun SkillQuestionCard(
     val studentWeight = question.studentWeight
     val studentText = question.studentAnswerText
 
+    val cardShape = RoundedCornerShape(20.dp)
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = cardShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(cardShape)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

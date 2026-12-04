@@ -37,7 +37,9 @@ fun VacationsCard(
 
     if (upcomingVacation == null && allVacations.isEmpty() && showPlaceholderWhenEmpty) {
         Card(
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier
+                .fillMaxWidth()
+                .cardBackdropBlur(ExpressiveCardShape),
             shape = ExpressiveCardShape,
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
@@ -86,6 +88,7 @@ fun VacationsCard(
         Card(
             modifier = modifier
                 .fillMaxWidth()
+                .cardBackdropBlur(ExpressiveCardShape)
                 .clip(ExpressiveCardShape)
                 .clickable { showAllVacationsSheet = true },
             shape = ExpressiveCardShape,

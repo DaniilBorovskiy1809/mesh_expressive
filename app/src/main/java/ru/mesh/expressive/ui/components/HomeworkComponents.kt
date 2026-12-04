@@ -379,7 +379,8 @@ fun ExpressiveHomeworkSegmentCard(
             .graphicsLayer {
                 scaleX = cardPulse.value
                 scaleY = cardPulse.value
-            },
+            }
+            .cardBackdropBlur(shape),
         shape = shape,
         color = containerColor
     ) {

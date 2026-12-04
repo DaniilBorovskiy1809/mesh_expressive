@@ -34,6 +34,7 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import ru.mesh.expressive.data.model.RewardItem
 import ru.mesh.expressive.ui.components.M3CircularWavyLoader
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 
@@ -366,7 +367,9 @@ fun GiftSendScreen(
             if (selectedGift != null && !isChangingGift) {
                 item {
                     Card(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .cardBackdropBlur(ExpressiveCardShape),
                         shape = ExpressiveCardShape,
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
@@ -536,7 +539,9 @@ fun GiftSendScreen(
             // Section 2: Recipient Selection
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(ExpressiveCardShape),
                     shape = ExpressiveCardShape,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -909,7 +914,9 @@ fun GiftSendScreen(
             // Section 3: Wish Input
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(ExpressiveCardShape),
                     shape = ExpressiveCardShape,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -948,7 +955,9 @@ fun GiftSendScreen(
             // Section 4: Privacy Settings
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(ExpressiveCardShape),
                     shape = ExpressiveCardShape,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -1051,6 +1060,7 @@ fun GiftItemCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveCardShape)
             .clickable { onClick() }
             .animateContentSize(),
         shape = ExpressiveCardShape,

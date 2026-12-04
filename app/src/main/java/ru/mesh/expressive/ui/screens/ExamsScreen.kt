@@ -40,6 +40,7 @@ import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
 import ru.mesh.expressive.ui.components.M3WavyProgressIndicator
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.components.expressiveBounceClick
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
@@ -253,7 +254,9 @@ private fun ExamsResultsTab(
         if (filtered.isEmpty()) {
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(ExpressiveHeroShape),
                     shape = ExpressiveHeroShape,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
@@ -339,7 +342,9 @@ private fun ExamsHeroSummaryCard(exams: List<GovExamItem>) {
     val progressFraction = if (exams.isNotEmpty()) passedCount.toFloat() / exams.size.toFloat() else 0f
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveHeroShape),
         shape = ExpressiveHeroShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
     ) {
@@ -458,7 +463,8 @@ private fun GovExamCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .expressiveBounceClick(onClick = onClick),
+            .expressiveBounceClick(onClick = onClick)
+            .cardBackdropBlur(ExpressiveCardShape),
         shape = ExpressiveCardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
@@ -793,10 +799,13 @@ private fun GovExamDetailBottomSheet(
                 exam.scoreD?.let { "Часть D (дополнительно)" to it }
             )
             if (partScores.isNotEmpty()) {
+                val partShape = RoundedCornerShape(16.dp)
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = partShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(partShape)
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -893,7 +902,7 @@ private fun ExamMetricTile(
     shape: RoundedCornerShape
 ) {
     Surface(
-        modifier = modifier,
+        modifier = modifier.cardBackdropBlur(shape),
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
@@ -964,7 +973,8 @@ private fun ExamsPrepTab(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .expressiveBounceClick { onSelectExam(exam) },
+                        .expressiveBounceClick { onSelectExam(exam) }
+                        .cardBackdropBlur(ExpressiveCardShape),
                     shape = ExpressiveCardShape,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
@@ -1119,7 +1129,9 @@ private fun PrepExamBottomSheet(
                                     onClick = { onSelectTask(task) },
                                     shape = segShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .cardBackdropBlur(segShape)
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(14.dp),
@@ -1190,6 +1202,7 @@ private fun PrepExamBottomSheet(
                         } else {
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(allMaterials) { (kind, mat) ->
+                                    val matShape = RoundedCornerShape(14.dp)
                                     Surface(
                                         onClick = {
                                             scope.launch {
@@ -1203,9 +1216,11 @@ private fun PrepExamBottomSheet(
                                                 }
                                             }
                                         },
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = matShape,
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .cardBackdropBlur(matShape)
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(14.dp),
@@ -1279,7 +1294,9 @@ private fun ExamsRatingTab(
     ) {
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .cardBackdropBlur(ExpressiveHeroShape),
                 shape = ExpressiveHeroShape,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
             ) {
@@ -1362,7 +1379,9 @@ private fun ExamsRatingTab(
                     }
 
                     Card(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .cardBackdropBlur(ExpressiveCardShape),
                         shape = ExpressiveCardShape,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                     ) {
@@ -1434,7 +1453,9 @@ private fun ExamsRatingTab(
                         else -> if (isDark) ScoreRedDark else ScoreRedLight
                     }
                     Card(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .cardBackdropBlur(ExpressiveCardShape),
                         shape = ExpressiveCardShape,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                     ) {

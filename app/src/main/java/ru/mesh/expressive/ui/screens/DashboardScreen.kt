@@ -433,7 +433,9 @@ fun DashboardContent(
                 if (!epguSyncError.isNullOrBlank()) {
                     item(key = "epgu_sync_error", span = { GridItemSpan(2) }) {
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .cardBackdropBlur(ExpressiveCardShape),
                             shape = ExpressiveCardShape,
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer
@@ -465,6 +467,7 @@ fun DashboardContent(
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .cardBackdropBlur(ExpressiveCardShape)
                                 .clip(ExpressiveCardShape)
                                 .clickable(enabled = !isEditMode) { onNavigate(MainTab.AUTH) },
                             shape = ExpressiveCardShape,
@@ -516,7 +519,9 @@ fun DashboardContent(
                 if (dashboardBlocks.isEmpty()) {
                     item(key = "dashboard_empty_blocks", span = { GridItemSpan(2) }) {
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .cardBackdropBlur(ExpressiveCardShape),
                             shape = ExpressiveCardShape,
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -821,7 +826,9 @@ private fun DashboardBlockItemContent(
     when (block) {
         DashboardBlockType.PROFILE_HEADER -> {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .cardBackdropBlur(ExpressiveHeroShape),
                 shape = ExpressiveHeroShape,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -1438,6 +1445,7 @@ fun LessonCard(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
+                .cardBackdropBlur(compactShape)
                 .clip(compactShape)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
             shape = compactShape,
@@ -1850,10 +1858,13 @@ private fun DashboardHomeworkSection(
         }
 
         if (hasTomorrowSection && tomorrowPendingHw.isEmpty()) {
+            val allDoneShape = RoundedCornerShape(24.dp)
             Surface(
                 onClick = onNavigateToHomework,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .cardBackdropBlur(allDoneShape),
+                shape = allDoneShape,
                 color = MaterialTheme.colorScheme.primaryContainer
             ) {
                 Row(
@@ -1940,10 +1951,13 @@ private fun DashboardHomeworkSection(
                 }
 
                 if (showMoreFooter) {
+                    val footerShape = expressiveSheetSegmentShape(segCursor, totalSegments)
                     Surface(
                         onClick = onNavigateToHomework,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = expressiveSheetSegmentShape(segCursor, totalSegments),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .cardBackdropBlur(footerShape),
+                        shape = footerShape,
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
                     ) {
                         Row(

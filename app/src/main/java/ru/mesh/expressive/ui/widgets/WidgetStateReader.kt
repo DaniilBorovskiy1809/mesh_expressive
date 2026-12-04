@@ -342,6 +342,22 @@ object WidgetStateReader {
     private fun filterLessons(list: List<LessonScheduleItem>, hideExtra: Boolean): List<LessonScheduleItem> {
         return list
             .filter { !hideExtra || !it.isExtraActivity }
+            .map { item ->
+                val cleanRoom = item.room.trim()
+                    .removePrefix("Каб. ")
+                    .removePrefix("каб. ")
+                    .removePrefix("к. ")
+                    .removePrefix("к.")
+                    .trim()
+                    .let { raw ->
+                        if (raw.equals("Колледж", ignoreCase = true) ||
+                            raw.equals("Кабинет", ignoreCase = true) ||
+                            raw == "—" ||
+                            raw == "-"
+                        ) "" else raw
+                    }
+                if (cleanRoom == item.room) item else item.copy(room = cleanRoom)
+            }
             .sortedBy { parseMinutesOfDay(it.startTime) ?: (it.lessonNumber * 60) }
     }
 

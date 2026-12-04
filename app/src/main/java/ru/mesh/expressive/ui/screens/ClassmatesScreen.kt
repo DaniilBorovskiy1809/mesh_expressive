@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import ru.mesh.expressive.data.model.ClassmateItem
 import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
+import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 
@@ -75,7 +76,9 @@ fun ClassmatesScreen(viewModel: MeshMainViewModel) {
             // 1. Class Header Card
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(ExpressiveHeroShape),
                     shape = ExpressiveHeroShape,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -196,7 +199,9 @@ fun ClassmatesScreen(viewModel: MeshMainViewModel) {
             if (birthdayClassmates.isNotEmpty()) {
                 item {
                     Card(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .cardBackdropBlur(ExpressiveCardShape),
                         shape = ExpressiveCardShape,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
                     ) {
@@ -274,7 +279,8 @@ fun ClassmatesScreen(viewModel: MeshMainViewModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(ExpressiveCardShape)
-                            .clickable { selectedClassmateForModal = classmate },
+                            .clickable { selectedClassmateForModal = classmate }
+                            .cardBackdropBlur(ExpressiveCardShape),
                         shape = ExpressiveCardShape,
                         colors = CardDefaults.cardColors(
                             containerColor = if (classmate.isCurrentUser)
@@ -415,9 +421,12 @@ fun ClassmateDetailBottomSheet(
             val idSegCount = if (classmate.profileId > 0) 3 else 2
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             // 1. Person ID (GUID)
+            val seg0Shape = expressiveSheetSegmentShape(0, idSegCount)
             Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = expressiveSheetSegmentShape(0, idSegCount),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .cardBackdropBlur(seg0Shape),
+                shape = seg0Shape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
                 Row(
@@ -459,9 +468,12 @@ fun ClassmateDetailBottomSheet(
             }
 
             // 2. Gamification ID
+            val seg1Shape = expressiveSheetSegmentShape(1, idSegCount)
             Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = expressiveSheetSegmentShape(1, idSegCount),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .cardBackdropBlur(seg1Shape),
+                shape = seg1Shape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
                 Row(
@@ -504,9 +516,12 @@ fun ClassmateDetailBottomSheet(
 
             if (classmate.profileId > 0) {
                 // 3. Profile ID
+                val seg2Shape = expressiveSheetSegmentShape(2, idSegCount)
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = expressiveSheetSegmentShape(2, idSegCount),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(seg2Shape),
+                    shape = seg2Shape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Row(
