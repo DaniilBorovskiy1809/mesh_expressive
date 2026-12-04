@@ -46,7 +46,11 @@ class SoftSkillsDataMapperTest {
         answerWeight = weight
     )
 
-    private fun teacher(staffId: Long, weight: Int) = SoftSkillsTeacherInfo(
+    private fun teacher(
+        staffId: Long,
+        weight: Int,
+        secondWeight: Int = weight
+    ) = SoftSkillsTeacherInfo(
         staffId = staffId,
         organizationId = 20L,
         teacherFio = "Учитель $staffId",
@@ -59,7 +63,7 @@ class SoftSkillsDataMapperTest {
                 questionGroupName = "Группа",
                 questions = listOf(
                     result(questionId = 1L, weight = weight, recordId = staffId * 10 + 1),
-                    result(questionId = 2L, weight = weight, recordId = staffId * 10 + 2)
+                    result(questionId = 2L, weight = secondWeight, recordId = staffId * 10 + 2)
                 )
             )
         )
@@ -111,7 +115,7 @@ class SoftSkillsDataMapperTest {
         val groups = SoftSkillsDataMapper.buildGroups(
             template = template,
             studentSurvey = student,
-            teachers = listOf(teacher(staffId = 10L, weight = 100))
+            teachers = listOf(teacher(staffId = 10L, weight = 100, secondWeight = 0))
         )
         val group = groups.single()
         val first = group.questions.first { it.questionId == 1L }
