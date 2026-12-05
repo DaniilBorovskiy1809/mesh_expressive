@@ -100,6 +100,8 @@ data class BlurredWallpaperState(
 
 val LocalBlurredWallpaper = compositionLocalOf { BlurredWallpaperState() }
 
+val LocalInsideBlurredContainer = compositionLocalOf { false }
+
 class LiveBackdropBlurState {
     var contentNode: Any? = null
     var blurredNode: Any? = null
@@ -302,10 +304,13 @@ fun Modifier.cardBackdropBlur(
 ): Modifier = composed {
     val state = LocalBlurredWallpaper.current
     val bmp = state.androidBitmap ?: return@composed this
-    var posInRoot by remember { mutableStateOf(Offset.Zero) }
+    var posX by remember { mutableFloatStateOf(0f) }
+    var posY by remember { mutableFloatStateOf(0f) }
     this
         .onGloballyPositioned { coords ->
-            posInRoot = coords.positionInRoot()
+            val p = coords.positionInRoot()
+            posX = p.x
+            posY = p.y
         }
         .clip(shape)
         .drawBehind {
@@ -314,7 +319,7 @@ fun Modifier.cardBackdropBlur(
             try {
                 val scaleX = state.screenWidthPx.toFloat() / bmp.width.toFloat().coerceAtLeast(1f)
                 val scaleY = state.screenHeightPx.toFloat() / bmp.height.toFloat().coerceAtLeast(1f)
-                native.translate(-posInRoot.x, -(posInRoot.y + extraOffsetY()))
+                native.translate(-posX, -(posY + extraOffsetY()))
                 native.scale(scaleX, scaleY)
                 native.drawBitmap(bmp, 0f, 0f, backdropBitmapPaint)
             } finally {

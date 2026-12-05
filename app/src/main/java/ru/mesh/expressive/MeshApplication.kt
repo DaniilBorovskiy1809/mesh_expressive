@@ -35,6 +35,7 @@ class MeshApplication : Application() {
             val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
                 try {
+                    android.util.Log.e("MeshCrash", "Uncaught in ${thread.name}", throwable)
                     val sw = java.io.StringWriter()
                     throwable.printStackTrace(java.io.PrintWriter(sw))
                     crashFile.writeText("${thread.name}: ${sw.toString().take(2000)}")

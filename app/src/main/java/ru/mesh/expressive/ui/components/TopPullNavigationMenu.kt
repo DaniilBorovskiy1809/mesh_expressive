@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -61,7 +63,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -95,69 +97,90 @@ class TopPullMenuState(
     initialFallbackHeightPx: Float = 1400f
 ) {
     val heightAnim = Animatable(0f)
+    var dragHeightPx by mutableFloatStateOf(0f)
     var maxPanelHeightPx by mutableFloatStateOf(initialFallbackHeightPx)
+    var statusBarHeightPx by mutableFloatStateOf(0f)
     var isDragging by mutableStateOf(false)
     var pendingOpen by mutableStateOf(false)
     var hasMeasured by mutableStateOf(false)
     var crossedThresholdHaptic by mutableStateOf(false)
 
+    val maxDragPx: Float
+        get() = (maxPanelHeightPx - statusBarHeightPx).coerceAtLeast(1f)
+
     val currentHeightPx: Float
-        get() = heightAnim.value.coerceAtLeast(0f)
+        get() = (if (isDragging) dragHeightPx else heightAnim.value).coerceAtLeast(0f)
 
     val progress: Float
-        get() = (currentHeightPx / maxPanelHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1.15f)
+        get() = (currentHeightPx / maxDragPx).coerceIn(0f, 1.15f)
 
-    val isVisible: Boolean
-        get() = currentHeightPx > 1f || isDragging || pendingOpen
+    val isVisible: Boolean by derivedStateOf {
+        currentHeightPx > 1f || isDragging || pendingOpen
+    }
 
-    val isOpen: Boolean
-        get() = currentHeightPx >= maxPanelHeightPx * 0.4f || pendingOpen
+    val isOpen: Boolean by derivedStateOf {
+        currentHeightPx >= maxDragPx * 0.4f || pendingOpen
+    }
+
+    fun snapDragTo(targetHeightPx: Float) {
+        dragHeightPx = targetHeightPx.coerceAtLeast(0f)
+        isDragging = true
+    }
 
     fun applyRubberBandHeight(rawHeightPx: Float, maxOverscrollPx: Float): Float {
-        if (rawHeightPx <= maxPanelHeightPx) {
+        val maxD = maxDragPx
+        if (rawHeightPx <= maxD) {
             return rawHeightPx.coerceAtLeast(0f)
         }
-        val extra = rawHeightPx - maxPanelHeightPx
+        val extra = rawHeightPx - maxD
         val damped = (extra * 0.24f).coerceAtMost(maxOverscrollPx)
-        return maxPanelHeightPx + damped
+        return maxD + damped
     }
 
     suspend fun open() {
+        isDragging = false
         pendingOpen = true
         if (hasMeasured) {
             pendingOpen = false
             heightAnim.animateTo(
-                targetValue = maxPanelHeightPx,
-                animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f)
+                targetValue = maxDragPx,
+                animationSpec = spring(dampingRatio = 1.0f, stiffness = 480f)
             )
         }
     }
 
     suspend fun close() {
         pendingOpen = false
-        isDragging = false
+        if (isDragging) {
+            heightAnim.snapTo(dragHeightPx)
+            isDragging = false
+        }
         heightAnim.animateTo(
             targetValue = 0f,
-            animationSpec = spring(dampingRatio = 0.92f, stiffness = 540f)
+            animationSpec = spring(dampingRatio = 1.0f, stiffness = 520f)
         )
     }
 
     suspend fun settle(velocityY: Float) {
-        isDragging = false
+        if (isDragging) {
+            heightAnim.snapTo(dragHeightPx)
+            isDragging = false
+        }
         pendingOpen = false
-        val thresholdPx = maxPanelHeightPx * 0.28f
+        val maxD = maxDragPx
+        val thresholdPx = maxD * 0.28f
         val shouldOpen = velocityY > 520f || (velocityY >= -360f && currentHeightPx >= thresholdPx)
         if (shouldOpen) {
             heightAnim.animateTo(
-                targetValue = maxPanelHeightPx,
+                targetValue = maxD,
                 initialVelocity = velocityY.coerceAtLeast(0f),
-                animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f)
+                animationSpec = spring(dampingRatio = 1.0f, stiffness = 480f)
             )
         } else {
             heightAnim.animateTo(
                 targetValue = 0f,
                 initialVelocity = velocityY.coerceAtMost(0f),
-                animationSpec = spring(dampingRatio = 0.92f, stiffness = 540f)
+                animationSpec = spring(dampingRatio = 1.0f, stiffness = 520f)
             )
         }
     }
@@ -222,7 +245,7 @@ fun Modifier.pullDownTopMenuFromHeader(
                     val canDragDown = accumulatedDy > touchSlop
                     if (canDragDown || canDragUp) {
                         startedDrag = true
-                        state.isDragging = true
+                        state.snapDragTo(heightAtStart)
                         state.crossedThresholdHaptic = false
                         change.consume()
                         velocityTracker.resetTracking()
@@ -248,10 +271,8 @@ fun Modifier.pullDownTopMenuFromHeader(
                     }
                     val rawHeight = (heightAtStart + deltaAfterSlop).coerceAtLeast(0f)
                     val targetHeight = state.applyRubberBandHeight(rawHeight, maxOverscrollPx)
-                    coroutineScope.launch {
-                        state.heightAnim.snapTo(targetHeight)
-                    }
-                    val passed = targetHeight >= state.maxPanelHeightPx * 0.28f
+                    state.snapDragTo(targetHeight)
+                    val passed = targetHeight >= state.maxDragPx * 0.28f
                     if (passed && !state.crossedThresholdHaptic) {
                         state.crossedThresholdHaptic = true
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -269,11 +290,9 @@ fun TopPullMenuScrim(
 ) {
     if (!state.isVisible) return
     val coroutineScope = rememberCoroutineScope()
-    val progress = state.progress.coerceIn(0f, 1f)
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.48f * progress))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -304,12 +323,19 @@ fun TopPullNavigationMenu(
     val scrollState = rememberScrollState()
     val maxOverscrollPx = with(density) { 48.dp.toPx() }
 
+    val statusBarTopPxNow = WindowInsets.statusBars.getTop(density).toFloat()
+    androidx.compose.runtime.SideEffect {
+        if (abs(state.statusBarHeightPx - statusBarTopPxNow) > 0.5f) {
+            state.statusBarHeightPx = statusBarTopPxNow
+        }
+    }
+
     LaunchedEffect(state.hasMeasured, state.maxPanelHeightPx, state.pendingOpen) {
         if (state.hasMeasured && state.pendingOpen) {
             state.pendingOpen = false
             state.heightAnim.animateTo(
-                targetValue = state.maxPanelHeightPx,
-                animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f)
+                targetValue = state.maxDragPx,
+                animationSpec = spring(dampingRatio = 1.0f, stiffness = 480f)
             )
         }
     }
@@ -319,11 +345,10 @@ fun TopPullNavigationMenu(
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.Drag) return Offset.Zero
                 val current = state.currentHeightPx
-                val maxH = state.maxPanelHeightPx
-                if (current < maxH - 1f && available.y != 0f) {
+                val maxD = state.maxDragPx
+                if (current < maxD - 2f && available.y != 0f) {
                     val next = state.applyRubberBandHeight(current + available.y, maxOverscrollPx)
-                    state.isDragging = true
-                    coroutineScope.launch { state.heightAnim.snapTo(next) }
+                    state.snapDragTo(next)
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
@@ -333,13 +358,12 @@ fun TopPullNavigationMenu(
                 if (source != NestedScrollSource.Drag || available.y == 0f) return Offset.Zero
                 // Скролл уперся вниз и пользователь тянет вверх (available.y < 0) или тянет глубже вниз (available.y > 0)
                 val next = state.applyRubberBandHeight(state.currentHeightPx + available.y, maxOverscrollPx)
-                state.isDragging = true
-                coroutineScope.launch { state.heightAnim.snapTo(next) }
+                state.snapDragTo(next)
                 return Offset(0f, available.y)
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (state.isDragging || state.currentHeightPx < state.maxPanelHeightPx - 1f || available.y < -350f) {
+                if (state.isDragging || state.currentHeightPx < state.maxDragPx - 2f || available.y < -350f) {
                     state.settle(available.y)
                     return available
                 }
@@ -350,14 +374,12 @@ fun TopPullNavigationMenu(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val maxAllowedHeightDp = (maxHeight - 130.dp).coerceAtLeast(240.dp).coerceAtMost(maxHeight * 0.78f)
-        val progress = state.progress
 
         if (showScrim) {
-            // Тёмный scrim под верхним меню
+            // Прозрачный кликабельный слой под верхним меню для закрытия по тапу вне меню
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = (0.48f * progress.coerceIn(0f, 1f))))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -367,37 +389,39 @@ fun TopPullNavigationMenu(
             )
         }
 
-        val panelShape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
+        val panelShape = RectangleShape
         // Строго непрозрачная поверхность (copy(alpha = 1f)) вне зависимости от настроек прозрачности
         val opaqueContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
+        val scrollBottomModifier = Modifier.nestedScroll(panelNestedScroll)
 
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .clip(panelShape),
+                .graphicsLayer {
+                    val h = state.currentHeightPx
+                    val maxD = state.maxDragPx
+                    translationY = h - maxD
+                    alpha = if (state.pendingOpen && !state.hasMeasured) 0f else 1f
+                },
             shape = panelShape,
             color = opaqueContainerColor,
-            shadowElevation = 14.dp,
-            tonalElevation = 2.dp
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp
         ) {
-            val contentRevealAlpha = (progress / 0.14f).coerceIn(0f, 1f)
-            val scrollBottomModifier = Modifier.nestedScroll(panelNestedScroll)
-
-            Box(modifier = Modifier.fillMaxWidth()) {
-                // Кастомный Layout раскрывает панель физически за пальцем без сжатия внутренних элементов:
-                // контент измеряется целиком в естественном размере и плавно спускается за нижней гранью.
-                Layout(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer { alpha = contentRevealAlpha },
-                    content = {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = maxAllowedHeightDp)
-                            .background(opaqueContainerColor)
-                    ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxAllowedHeightDp)
+                    .onSizeChanged { size ->
+                        val naturalHeight = size.height.toFloat().coerceAtLeast(1f)
+                        if (abs(state.maxPanelHeightPx - naturalHeight) > 1f || !state.hasMeasured) {
+                            state.maxPanelHeightPx = naturalHeight
+                            state.hasMeasured = true
+                        }
+                    }
+                    .background(opaqueContainerColor)
+            ) {
                         val headerDragVelocityTracker = remember { VelocityTracker() }
                         // Шапка меню (зафиксирована сверху, удобна для тапов и мгновенного свайпа вверх)
                         Box(
@@ -409,7 +433,7 @@ fun TopPullNavigationMenu(
                                 .pointerInput(state, maxOverscrollPx) {
                                     detectVerticalDragGestures(
                                         onDragStart = {
-                                            state.isDragging = true
+                                            state.snapDragTo(state.currentHeightPx)
                                             headerDragVelocityTracker.resetTracking()
                                         },
                                         onDragEnd = {
@@ -426,7 +450,7 @@ fun TopPullNavigationMenu(
                                                 state.currentHeightPx + dragAmount,
                                                 maxOverscrollPx
                                             )
-                                            coroutineScope.launch { state.heightAnim.snapTo(next) }
+                                            state.snapDragTo(next)
                                         }
                                     )
                                 }
@@ -498,52 +522,17 @@ fun TopPullNavigationMenu(
                             }
                         }
 
-                        // Фиксированная нижняя ручка для прямого подтягивания вверх
-                        TopMenuDragHandleBar(
-                            state = state,
-                            maxOverscrollPx = maxOverscrollPx,
-                            coroutineScope = coroutineScope
-                        )
-                    }
-                }
-            ) { measurables, constraints ->
-                val contentMeasurable = measurables.first()
-                val placeable = contentMeasurable.measure(
-                    constraints.copy(minHeight = 0)
-                )
-                val naturalHeight = placeable.height.toFloat().coerceAtLeast(1f)
-                if (abs(state.maxPanelHeightPx - naturalHeight) > 1f || !state.hasMeasured) {
-                    state.maxPanelHeightPx = naturalHeight
-                    state.hasMeasured = true
-                }
-
-                val targetVisibleHeight = if (state.pendingOpen && state.currentHeightPx < 2f) {
-                    0
-                } else {
-                    state.currentHeightPx.roundToInt().coerceAtLeast(0)
-                }
-
-                layout(constraints.maxWidth, targetVisibleHeight) {
-                    // Пока тянем вниз (targetVisibleHeight <= placeable.height):
-                    // контент прижат низом к нижней грани панели, чтобы ручка шла прямо под пальцем.
-                    // При overscroll (> placeable.height): контент остается сверху, а снизу растягивается фон.
-                    val finalY = if (targetVisibleHeight <= placeable.height) {
-                        targetVisibleHeight - placeable.height
-                    } else {
-                        ((targetVisibleHeight - placeable.height) * 0.25f).roundToInt()
-                    }
-                    placeable.placeRelative(0, finalY)
-                }
-            }
-                // Защитная непрозрачная шапка под статус-бар, чтобы контент при вытягивании не залезал на часы
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsTopHeight(WindowInsets.statusBars)
-                        .background(opaqueContainerColor)
-                )
+                        Spacer(modifier = Modifier.height(6.dp))
             }
         }
+        // Защитная непрозрачная шапка под статус-бар, чтобы контент при вытягивании не залезал на часы
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .windowInsetsTopHeight(WindowInsets.statusBars)
+                .background(opaqueContainerColor)
+        )
     }
 }
 
@@ -846,7 +835,7 @@ private fun TopMenuDragHandleBar(
             .pointerInput(state, maxOverscrollPx) {
                 detectVerticalDragGestures(
                     onDragStart = {
-                        state.isDragging = true
+                        state.snapDragTo(state.currentHeightPx)
                         velocityTracker.resetTracking()
                     },
                     onDragEnd = {
@@ -860,7 +849,7 @@ private fun TopMenuDragHandleBar(
                         change.consume()
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
                         val next = state.applyRubberBandHeight(state.currentHeightPx + dragAmount, maxOverscrollPx)
-                        coroutineScope.launch { state.heightAnim.snapTo(next) }
+                        state.snapDragTo(next)
                     }
                 )
             },

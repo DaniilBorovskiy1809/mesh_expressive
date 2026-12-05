@@ -58,7 +58,8 @@ fun <T> M3ConnectedButtonGroup(
     showCheckmark: Boolean = true,
     showIndicatorDot: ((T) -> Boolean)? = null,
     scrollable: Boolean = true,
-    vertical: Boolean = false
+    vertical: Boolean = false,
+    useBackdropBlur: Boolean = !LocalInsideBlurredContainer.current
 ) {
     val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
@@ -124,7 +125,7 @@ fun <T> M3ConnectedButtonGroup(
                 }
             },
             modifier = (if (vertical) Modifier.fillMaxWidth().height(42.dp) else Modifier.height(40.dp))
-                .then(if (!isSelected) Modifier.cardBackdropBlur(shape) else Modifier),
+                .then(if (!isSelected && useBackdropBlur) Modifier.cardBackdropBlur(shape) else Modifier),
             shape = shape,
             color = containerColor,
             border = null

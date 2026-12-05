@@ -1597,13 +1597,17 @@ internal fun ExpressiveSegmentedCard(
         shape = cardShape,
         color = containerColor
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content
-        )
+        androidx.compose.runtime.CompositionLocalProvider(
+            ru.mesh.expressive.ui.components.LocalInsideBlurredContainer provides true
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = content
+            )
+        }
     }
 }
 

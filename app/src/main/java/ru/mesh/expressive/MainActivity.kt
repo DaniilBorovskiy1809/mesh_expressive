@@ -966,55 +966,69 @@ fun MeshMainApp(
                 if (currentTab != MainTab.AUTH) {
                     val headerRampPx = with(density) { 44.dp.toPx() }
                     val headerOverscrollPx = with(density) { 48.dp.toPx() }
-                    val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat().coerceAtLeast(1f)
-                    val menuHeightPx = if (isTopMenu) topMenuState.currentHeightPx else 0f
-                    val collapseFraction = (menuHeightPx / statusBarTopPx).coerceIn(0f, 1f)
-                    val headerTopInsetDp = with(density) { (statusBarTopPx * (1f - collapseFraction)).toDp() }
-                    val headerGapPx = with(density) { 6.dp.toPx() } * collapseFraction
-                    val headerTopCornerDp = 24.dp * collapseFraction
-                    val topBarShape = RoundedCornerShape(
-                        topStart = headerTopCornerDp,
-                        topEnd = headerTopCornerDp,
-                        bottomStart = 24.dp,
-                        bottomEnd = 24.dp
-                    )
-                    val headerTranslationY = menuHeightPx + headerGapPx
-                    Surface(
-                        shape = topBarShape,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shadowElevation = 3.dp,
+                    val topBarShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
+                    val isMenuActive = isTopMenu && topMenuState.isVisible
+                    val headerTranslationYProvider = {
+                        if (isTopMenu) topMenuState.currentHeightPx else 0f
+                    }
+                    val headerContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .graphicsLayer {
-                                translationY = headerTranslationY
-                            }
-                            .cardBackdropBlur(topBarShape) { headerTranslationY }
-                            .pullDownTopMenuFromHeader(
-                                enabled = isTopMenu && !isDashboardEditMode && !hasModalScreen,
-                                state = topMenuState,
-                                coroutineScope = coroutineScope,
-                                haptic = haptic,
-                                rampDistancePx = headerRampPx,
-                                maxOverscrollPx = headerOverscrollPx
+                            .then(
+                                if (!isMenuActive) {
+                                    Modifier
+                                        .cardBackdropBlur(topBarShape)
+                                        .background(headerContainerColor, topBarShape)
+                                } else {
+                                    Modifier
+                                }
                             )
                     ) {
-                        Box(
+                        Spacer(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = headerTopInsetDp)
-                        ) {
-                            if (isSnowEnabled && (snowMode == ru.mesh.expressive.ui.components.SnowMode.HEADER || !snowOverCards)) {
-                                ru.mesh.expressive.ui.components.SnowfallOverlay(
-                                    mode = snowMode,
-                                    shape = snowShape,
-                                    customCount = snowCustomCount,
-                                    customSpeed = snowCustomSpeed,
-                                    customWind = snowCustomWind,
-                                    customSizeScale = snowCustomSize,
-                                    modifier = Modifier.matchParentSize()
+                                .windowInsetsTopHeight(WindowInsets.statusBars)
+                        )
+                        Surface(
+                            shape = topBarShape,
+                            color = if (isMenuActive) headerContainerColor else Color.Transparent,
+                            shadowElevation = 0.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (isMenuActive) {
+                                        Modifier
+                                            .graphicsLayer {
+                                                translationY = headerTranslationYProvider()
+                                            }
+                                            .cardBackdropBlur(topBarShape, headerTranslationYProvider)
+                                    } else {
+                                        Modifier
+                                    }
                                 )
-                            }
-                            val headerIconTint = MaterialTheme.colorScheme.onSurface
+                                .pullDownTopMenuFromHeader(
+                                    enabled = isTopMenu && !isDashboardEditMode && !hasModalScreen,
+                                    state = topMenuState,
+                                    coroutineScope = coroutineScope,
+                                    haptic = haptic,
+                                    rampDistancePx = headerRampPx,
+                                    maxOverscrollPx = headerOverscrollPx
+                                )
+                        ) {
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                if (isSnowEnabled && (snowMode == ru.mesh.expressive.ui.components.SnowMode.HEADER || !snowOverCards)) {
+                                    ru.mesh.expressive.ui.components.SnowfallOverlay(
+                                        mode = snowMode,
+                                        shape = snowShape,
+                                        customCount = snowCustomCount,
+                                        customSpeed = snowCustomSpeed,
+                                        customWind = snowCustomWind,
+                                        customSizeScale = snowCustomSize,
+                                        modifier = Modifier.matchParentSize()
+                                    )
+                                }
+                                val headerIconTint = MaterialTheme.colorScheme.onSurface
                         CenterAlignedTopAppBar(
                             windowInsets = WindowInsets(0, 0, 0, 0),
                             title = {
@@ -1053,7 +1067,7 @@ fun MeshMainApp(
                                         modifier = Modifier
                                             .size(48.dp)
                                             .clip(CircleShape)
-                                            .onGloballyPositioned { menuTargetRect = it.boundsInRoot() }
+                                            .onGloballyPositioned { if (showOnboardingGuide) menuTargetRect = it.boundsInRoot() }
                                             .combinedClickable(
                                                 onClick = {
                                                     if (isTopMenu) {
@@ -1166,7 +1180,7 @@ fun MeshMainApp(
 
                                 IconButton(
                                     onClick = { viewModel.selectTab(MainTab.SETTINGS) },
-                                    modifier = Modifier.onGloballyPositioned { profileTargetRect = it.boundsInRoot() }
+                                    modifier = Modifier.onGloballyPositioned { if (showOnboardingGuide) profileTargetRect = it.boundsInRoot() }
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -1207,6 +1221,7 @@ fun MeshMainApp(
                                 actionIconContentColor = headerIconTint
                             )
                         )
+                        }
                         }
                     }
                 }
@@ -1621,6 +1636,8 @@ fun MeshMainApp(
         ru.mesh.expressive.ui.components.MarkDetailBottomSheet(viewModel = viewModel)
         ru.mesh.expressive.ui.components.HomeworkDetailBottomSheet(viewModel = viewModel)
         ru.mesh.expressive.ui.components.TestExecutionWebViewDialog(viewModel = viewModel)
+        ru.mesh.expressive.ui.components.CdzSolveOverlay(viewModel = viewModel)
+        ru.mesh.expressive.ui.components.CdzResultOverlay(viewModel = viewModel)
 
         if (showOnboardingGuide && currentTab != MainTab.AUTH) {
             ru.mesh.expressive.ui.components.OnboardingGuideOverlay(
