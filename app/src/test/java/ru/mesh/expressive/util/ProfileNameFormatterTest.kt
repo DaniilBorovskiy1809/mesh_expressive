@@ -1,6 +1,8 @@
 package ru.mesh.expressive.util
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProfileNameFormatterTest {
@@ -20,5 +22,35 @@ class ProfileNameFormatterTest {
         assertEquals("", ProfileNameFormatter.initials(".", "…"))
         assertEquals("", ProfileNameFormatter.initials("", ""))
         assertEquals("А", ProfileNameFormatter.initials("-Анна-", " "))
+    }
+
+    @Test
+    fun `valid name is shown without status`() {
+        val display = ProfileNameFormatter.resolve("Иван", "Петров", hasIdentity = true)
+
+        assertEquals("Иван Петров", display.name)
+        assertEquals("ИП", display.initials)
+        assertFalse(display.isLoading)
+        assertFalse(display.isError)
+    }
+
+    @Test
+    fun `empty profile without identity is loading`() {
+        val display = ProfileNameFormatter.resolve("", ".", hasIdentity = false)
+
+        assertEquals(ProfileNameFormatter.LOADING_NAME, display.name)
+        assertEquals("", display.initials)
+        assertTrue(display.isLoading)
+        assertFalse(display.isError)
+    }
+
+    @Test
+    fun `garbage name with loaded profile is an error`() {
+        val display = ProfileNameFormatter.resolve(".", "…", hasIdentity = true)
+
+        assertEquals(ProfileNameFormatter.ERROR_NAME, display.name)
+        assertEquals("", display.initials)
+        assertFalse(display.isLoading)
+        assertTrue(display.isError)
     }
 }
