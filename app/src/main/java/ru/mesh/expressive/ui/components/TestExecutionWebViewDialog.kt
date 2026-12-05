@@ -283,11 +283,13 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                         isPageLoading = true
                                         loadErrorText = null
                                         view?.evaluateJavascript(buildCdzNetworkHookJs(), null)
+                                        view?.evaluateJavascript(buildCdzClipboardHookJs(), null)
                                     }
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         isPageLoading = false
                                         view?.evaluateJavascript(buildCdzNetworkHookJs(), null)
+                                        view?.evaluateJavascript(buildCdzClipboardHookJs(), null)
                                     }
 
                                     override fun onReceivedHttpError(
@@ -1472,6 +1474,97 @@ private fun buildCdzNetworkHookJs(): String {
     """.trimIndent()
 }
 
+/**
+ * Перехватывает обычное копирование выделенного текста в WebView.
+ *
+ * Без этого Chrome отдаёт в буфер «23» вместо «2³»: визуальный <sup> не
+ * попадает в plain text. Меняем буфер только если в выделении есть sup/sub.
+ */
+private fun buildCdzClipboardHookJs(): String = """
+    (function() {
+        if (window.__meshCdzClipboardHookInstalled) return;
+        window.__meshCdzClipboardHookInstalled = true;
+
+        var SUP_MAP = {
+            '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+            '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾',
+            'a': 'ᵃ', 'b': 'ᵇ', 'c': 'ᶜ', 'd': 'ᵈ', 'e': 'ᵉ', 'f': 'ᶠ', 'g': 'ᵍ', 'h': 'ʰ',
+            'i': 'ⁱ', 'j': 'ʲ', 'k': 'ᵏ', 'l': 'ˡ', 'm': 'ᵐ', 'n': 'ⁿ', 'o': 'ᵒ', 'p': 'ᵖ',
+            'r': 'ʳ', 's': 'ˢ', 't': 'ᵗ', 'u': 'ᵘ', 'v': 'ᵛ', 'w': 'ʷ', 'x': 'ˣ', 'y': 'ʸ', 'z': 'ᶻ',
+            'A': 'ᴬ', 'B': 'ᴮ', 'D': 'ᴰ', 'E': 'ᴱ', 'G': 'ᴳ', 'H': 'ᴴ', 'I': 'ᴵ', 'J': 'ᴶ',
+            'K': 'ᴷ', 'L': 'ᴸ', 'M': 'ᴹ', 'N': 'ᴺ', 'O': 'ᴼ', 'P': 'ᴾ', 'R': 'ᴿ', 'T': 'ᵀ',
+            'U': 'ᵁ', 'V': 'ⱽ', 'W': 'ᵂ'
+        };
+        var SUB_MAP = {
+            '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+            '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎',
+            'a': 'ₐ', 'e': 'ₑ', 'h': 'ₕ', 'i': 'ᵢ', 'j': 'ⱼ', 'k': 'ₖ', 'l': 'ₗ', 'm': 'ₘ',
+            'n': 'ₙ', 'o': 'ₒ', 'p': 'ₚ', 'r': 'ᵣ', 's': 'ₛ', 't': 'ₜ', 'u': 'ᵤ', 'v': 'ᵥ', 'x': 'ₓ'
+        };
+
+        function mappedText(text, map) {
+            var out = '';
+            for (var i = 0; i < text.length; i++) {
+                var ch = text.charAt(i);
+                if (ch === ' ') {
+                    out += ch;
+                } else if (Object.prototype.hasOwnProperty.call(map, ch)) {
+                    out += map[ch];
+                } else {
+                    return null;
+                }
+            }
+            return out;
+        }
+
+        function scriptText(text, isSub) {
+            var mapped = mappedText(text, isSub ? SUB_MAP : SUP_MAP);
+            if (mapped !== null) return mapped;
+            return (isSub ? '_(' : '^(') + text + ')';
+        }
+
+        function replaceScriptTags(root) {
+            var nodes = root.querySelectorAll('sup, sub, msup, msub');
+            for (var i = nodes.length - 1; i >= 0; i--) {
+                var el = nodes[i];
+                if (!el || !el.parentNode) continue;
+                var tag = (el.tagName || '').toLowerCase();
+                var text = (el.textContent || '').trim();
+                if (!text) continue;
+                var replacement;
+                if (tag === 'msup' || tag === 'msub') {
+                    var children = el.children || [];
+                    if (children.length < 2) continue;
+                    var base = (children[0].textContent || '').trim();
+                    var script = (children[1].textContent || '').trim();
+                    if (!base || !script) continue;
+                    replacement = base + scriptText(script, tag === 'msub');
+                } else {
+                    replacement = scriptText(text, tag === 'sub');
+                }
+                el.parentNode.replaceChild(document.createTextNode(replacement), el);
+            }
+        }
+
+        document.addEventListener('copy', function(event) {
+            try {
+                var selection = window.getSelection();
+                if (!selection || selection.rangeCount === 0) return;
+                var container = document.createElement('div');
+                for (var i = 0; i < selection.rangeCount; i++) {
+                    container.appendChild(selection.getRangeAt(i).cloneContents());
+                }
+                if (!container.querySelector('sup, sub, msup, msub')) return;
+                replaceScriptTags(container);
+                var text = (container.innerText || container.textContent || '').replace(/[ \t]+${'$'}/gm, '');
+                if (!text || !event.clipboardData) return;
+                event.clipboardData.setData('text/plain', text);
+                event.preventDefault();
+            } catch (_) {}
+        }, true);
+    })();
+""".trimIndent()
+
 private fun buildCdzExtractionJs(nonce: String): String {
     val safeNonce = JSONObject.quote(nonce)
     return """
@@ -1488,6 +1581,81 @@ private fun buildCdzExtractionJs(nonce: String): String {
                 if (s.indexOf('//') === 0) return window.location.protocol + s;
                 if (s.charAt(0) === '/') return ORIGIN + s;
                 return ORIGIN + '/' + s;
+            }
+
+            // При копировании <sup>/<sub> браузер склеивает «2³» в «23».
+            // Перед чтением текста заменяем теги на Unicode-надстрочные символы.
+            var SUP_MAP = {
+                '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+                '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾',
+                'a': 'ᵃ', 'b': 'ᵇ', 'c': 'ᶜ', 'd': 'ᵈ', 'e': 'ᵉ', 'f': 'ᶠ', 'g': 'ᵍ', 'h': 'ʰ',
+                'i': 'ⁱ', 'j': 'ʲ', 'k': 'ᵏ', 'l': 'ˡ', 'm': 'ᵐ', 'n': 'ⁿ', 'o': 'ᵒ', 'p': 'ᵖ',
+                'r': 'ʳ', 's': 'ˢ', 't': 'ᵗ', 'u': 'ᵘ', 'v': 'ᵛ', 'w': 'ʷ', 'x': 'ˣ', 'y': 'ʸ', 'z': 'ᶻ',
+                'A': 'ᴬ', 'B': 'ᴮ', 'D': 'ᴰ', 'E': 'ᴱ', 'G': 'ᴳ', 'H': 'ᴴ', 'I': 'ᴵ', 'J': 'ᴶ',
+                'K': 'ᴷ', 'L': 'ᴸ', 'M': 'ᴹ', 'N': 'ᴺ', 'O': 'ᴼ', 'P': 'ᴾ', 'R': 'ᴿ', 'T': 'ᵀ',
+                'U': 'ᵁ', 'V': 'ⱽ', 'W': 'ᵂ'
+            };
+            var SUB_MAP = {
+                '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+                '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎',
+                'a': 'ₐ', 'e': 'ₑ', 'h': 'ₕ', 'i': 'ᵢ', 'j': 'ⱼ', 'k': 'ₖ', 'l': 'ₗ', 'm': 'ₘ',
+                'n': 'ₙ', 'o': 'ₒ', 'p': 'ₚ', 'r': 'ᵣ', 's': 'ₛ', 't': 'ₜ', 'u': 'ᵤ', 'v': 'ᵥ', 'x': 'ₓ'
+            };
+
+            function mapScriptChars(text, map) {
+                var out = '';
+                for (var i = 0; i < text.length; i++) {
+                    var ch = text.charAt(i);
+                    if (ch === ' ') {
+                        out += ch;
+                        continue;
+                    }
+                    if (!Object.prototype.hasOwnProperty.call(map, ch)) return null;
+                    out += map[ch];
+                }
+                return out;
+            }
+
+            function superscriptText(text) {
+                var mapped = mapScriptChars(text, SUP_MAP);
+                return mapped === null ? '^(' + text + ')' : mapped;
+            }
+
+            function subscriptText(text) {
+                var mapped = mapScriptChars(text, SUB_MAP);
+                return mapped === null ? '_(' + text + ')' : mapped;
+            }
+
+            function replaceScriptTags(root) {
+                if (!root || !root.querySelectorAll) return root;
+                var nodes = root.querySelectorAll('sup, sub, msup, msub');
+                for (var i = nodes.length - 1; i >= 0; i--) {
+                    var el = nodes[i];
+                    if (!el || !el.parentNode) continue;
+                    var tag = (el.tagName || '').toLowerCase();
+                    var text = (el.textContent || '').trim();
+                    if (!text) continue;
+                    var replacement;
+                    if (tag === 'msup' || tag === 'msub') {
+                        var children = el.children || [];
+                        if (children.length < 2) continue;
+                        var base = (children[0].textContent || '').trim();
+                        var script = (children[1].textContent || '').trim();
+                        if (!base || !script) continue;
+                        replacement = base + (tag === 'msup' ? superscriptText(script) : subscriptText(script));
+                    } else {
+                        replacement = tag === 'sub' ? subscriptText(text) : superscriptText(text);
+                    }
+                    el.parentNode.replaceChild(document.createTextNode(replacement), el);
+                }
+                return root;
+            }
+
+            function readableText(root) {
+                if (!root) return '';
+                var clone = root.cloneNode(true);
+                replaceScriptTags(clone);
+                return (clone.innerText || clone.textContent || '').replace(/\s+/g, ' ').trim();
             }
 
             function stripHtml(raw) {
@@ -1513,6 +1681,7 @@ private fun buildCdzExtractionJs(nonce: String): String {
                         imgs[i].replaceWith(document.createTextNode(' ' + alt + ' '));
                     }
                 }
+                replaceScriptTags(div);
                 return (div.innerText || div.textContent || '').replace(/\s+/g, ' ').trim();
             }
 
@@ -2084,6 +2253,7 @@ private fun buildCdzExtractionJs(nonce: String): String {
                             var tv = (katexAnns[k].textContent || '').trim();
                             if (kr && tv) kr.replaceWith(document.createTextNode(' ' + DOLLAR + tv + DOLLAR + ' '));
                         }
+                        replaceScriptTags(clone);
                         var imgs = el.querySelectorAll('img');
                         var tags = [];
                         for (var ii = 0; ii < imgs.length; ii++) {
@@ -2164,7 +2334,7 @@ private fun buildCdzExtractionJs(nonce: String): String {
                     source: source,
                     tasks: tasks,
                     images: resolvedImages,
-                    rawText: tasks.length === 0 ? ((document.body && document.body.innerText) ? document.body.innerText.trim() : '') : ''
+                    rawText: tasks.length === 0 ? readableText(document.body) : ''
                 });
                 if (window.MeshCdzBridge && typeof window.MeshCdzBridge.onTasksExtracted === 'function') {
                     window.MeshCdzBridge.onTasksExtracted(NONCE, payload);
@@ -2176,7 +2346,7 @@ private fun buildCdzExtractionJs(nonce: String): String {
                     source: source,
                     tasks: tasks,
                     images: limitedImages.map(function(e) { return { url: e.url, dataUrl: '', tag: e.tag, tasks: e.tasks }; }),
-                    rawText: tasks.length === 0 ? ((document.body && document.body.innerText) ? document.body.innerText.trim() : '') : ''
+                    rawText: tasks.length === 0 ? readableText(document.body) : ''
                 });
                 if (window.MeshCdzBridge && typeof window.MeshCdzBridge.onTasksExtracted === 'function') {
                     window.MeshCdzBridge.onTasksExtracted(NONCE, payload);
