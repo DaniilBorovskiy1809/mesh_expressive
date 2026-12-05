@@ -761,38 +761,41 @@ fun MeshMainApp(
                                                 contentScale = ContentScale.Crop
                                             )
                                         } else {
-                                            val initials = ProfileNameFormatter.initials(profile.firstName, profile.lastName)
-                                            if (initials.isNotBlank()) {
-                                                Text(
-                                                    text = initials,
+                                            val display = ProfileNameFormatter.resolve(profile)
+                                            when {
+                                                display.initials.isNotBlank() -> Text(
+                                                    text = display.initials,
                                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                     style = MaterialTheme.typography.titleMedium,
                                                     fontWeight = FontWeight.Bold
                                                 )
-                                            } else {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.AccountCircle,
-                                                    contentDescription = "Профиль",
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(32.dp)
+                                                display.isError -> Icon(
+                                                    imageVector = Icons.Rounded.ErrorOutline,
+                                                    contentDescription = display.name,
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(28.dp)
+                                                )
+                                                else -> CircularProgressIndicator(
+                                                    modifier = Modifier.size(22.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = MaterialTheme.colorScheme.primary
                                                 )
                                             }
                                         }
                                     }
                                     Spacer(modifier = Modifier.width(14.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        val displayName = ProfileNameFormatter
-                                            .fullName(profile.firstName, profile.lastName)
-                                            .ifBlank { "Профиль" }
+                                        val display = ProfileNameFormatter.resolve(profile)
                                         val regionLabel = if (ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isMoscowRegion) {
                                             "МЭШ"
                                         } else {
                                             ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.shortName
                                         }
                                         Text(
-                                            text = displayName,
+                                            text = display.name,
                                             style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
                                             text = if (profile.className.isNotBlank()) "${profile.className} • $regionLabel" else regionLabel,
@@ -1215,20 +1218,24 @@ fun MeshMainApp(
                                                 contentScale = ContentScale.Crop
                                             )
                                         } else {
-                                            val initials = ProfileNameFormatter.initials(profile.firstName, profile.lastName)
-                                            if (initials.isNotBlank()) {
-                                                Text(
-                                                    text = initials,
+                                            val display = ProfileNameFormatter.resolve(profile)
+                                            when {
+                                                display.initials.isNotBlank() -> Text(
+                                                    text = display.initials,
                                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.Bold
                                                 )
-                                            } else {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.AccountCircle,
-                                                    contentDescription = "Профиль",
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(26.dp)
+                                                display.isError -> Icon(
+                                                    imageVector = Icons.Rounded.ErrorOutline,
+                                                    contentDescription = display.name,
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                                else -> CircularProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = MaterialTheme.colorScheme.primary
                                                 )
                                             }
                                         }

@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Grade
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -67,6 +68,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -1098,6 +1100,7 @@ private fun DashboardBlockMiniPreview(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val display = ProfileNameFormatter.resolve(profile)
                     Box(
                         modifier = Modifier
                             .size(30.dp)
@@ -1105,30 +1108,37 @@ private fun DashboardBlockMiniPreview(
                             .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center
                     ) {
-                        val initials = ProfileNameFormatter.initials(profile.firstName, profile.lastName)
-                        if (initials.isNotBlank()) {
-                            Text(
-                                text = initials,
+                        when {
+                            display.initials.isNotBlank() -> Text(
+                                text = display.initials,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Person,
-                                contentDescription = "Профиль",
-                                tint = MaterialTheme.colorScheme.onPrimary,
+                            display.isError -> Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = display.name,
+                                tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(18.dp)
+                            )
+                            else -> CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
                             )
                         }
                     }
                     Column {
                         val firstName = ProfileNameFormatter.cleanPart(profile.firstName)
                         Text(
-                            text = if (firstName.isNotBlank()) "Привет, $firstName!" else "Привет, Ученик!",
+                            text = when {
+                                firstName.isNotBlank() -> "Привет, $firstName!"
+                                display.isError || display.isLoading -> display.name
+                                else -> "Привет!"
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
                             text = profile.className.ifBlank { "10 «А» · Школа МЭШ" },
