@@ -259,6 +259,7 @@ fun SettingsScreen(
                             .padding(horizontal = 18.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val display = ProfileNameFormatter.resolve(profile)
                         Box(
                             modifier = Modifier
                                 .size(60.dp)
@@ -280,20 +281,23 @@ fun SettingsScreen(
                                         contentScale = ContentScale.Crop
                                     )
                                 } else {
-                                    val initials = ProfileNameFormatter.initials(profile.firstName, profile.lastName)
-                                    if (initials.isNotBlank()) {
-                                        Text(
-                                            text = initials,
+                                    when {
+                                        display.initials.isNotBlank() -> Text(
+                                            text = display.initials,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold
                                         )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Person,
-                                            contentDescription = "Профиль",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(30.dp)
+                                        display.isError -> Icon(
+                                            imageVector = Icons.Rounded.ErrorOutline,
+                                            contentDescription = display.name,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                        else -> CircularProgressIndicator(
+                                            modifier = Modifier.size(24.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                 }
@@ -322,18 +326,18 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(14.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
-                            val displayName = if (viewModel.isLoggedIn) {
-                                ProfileNameFormatter.fullName(profile.firstName, profile.lastName).ifBlank { "Профиль" }
-                            } else {
-                                "Демо-режим"
-                            }
+                            val displayName = if (viewModel.isLoggedIn) display.name else "Демо-режим"
                             Text(
                                 text = displayName,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = if (viewModel.isLoggedIn && display.isError) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
                             )
                             Text(
                                 text = if (viewModel.isLoggedIn) "${profile.className} • ${profile.schoolName}" else "Локальные демо-данные",
@@ -1474,6 +1478,7 @@ fun SettingsScreen(
                         .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    val display = ProfileNameFormatter.resolve(profile)
                     Box(
                         modifier = Modifier
                             .size(110.dp)
@@ -1489,20 +1494,23 @@ fun SettingsScreen(
                                 contentScale = ContentScale.Crop
                             )
                         } else {
-                            val initials = ProfileNameFormatter.initials(profile.firstName, profile.lastName)
-                            if (initials.isNotBlank()) {
-                                Text(
-                                    text = initials,
+                            when {
+                                display.initials.isNotBlank() -> Text(
+                                    text = display.initials,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Bold
                                 )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Person,
-                                    contentDescription = "Профиль",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(52.dp)
+                                display.isError -> Icon(
+                                    imageVector = Icons.Rounded.ErrorOutline,
+                                    contentDescription = display.name,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(48.dp)
+                                )
+                                else -> CircularProgressIndicator(
+                                    modifier = Modifier.size(40.dp),
+                                    strokeWidth = 3.dp,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -1526,9 +1534,10 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
-                        text = ProfileNameFormatter.fullName(profile.firstName, profile.lastName).ifBlank { "Профиль" },
+                        text = display.name,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = if (profile.className.isNotBlank()) {
