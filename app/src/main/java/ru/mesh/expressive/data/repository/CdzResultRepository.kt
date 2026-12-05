@@ -110,8 +110,10 @@ class CdzResultRepository(
             headers = headers(auth, resultUrl, jar)
         )
 
-        if (response.code() == 401 || response.code() == 403) {
+        if (response.code() == 401 || response.code() == 403 || response.code() == 500) {
             response.errorBody()?.close()
+            jar.remove("Session-Id-External")
+            jar.remove("Session-Eom-Profile")
             auth = establishSession(jar, resultUrl)
                 ?: throw CdzResultException("Сессия uchebnik.mos.ru истекла. Войдите заново.")
             response = api.result(
@@ -154,6 +156,8 @@ class CdzResultRepository(
         }
 
         if (token.isNullOrBlank()) {
+            jar.remove("Session-Id-External")
+            jar.remove("Session-Eom-Profile")
             val boot = CdzSessionBootstrap.bootstrap(
                 cookies = jar,
                 client = httpClient
@@ -185,8 +189,11 @@ class CdzResultRepository(
         val preferredId = profileIdOverride?.takeIf { it.isNotBlank() }
         val profile = if (preferredId != null) {
             profiles.firstOrNull { it.string("id") == preferredId }
+                ?: profiles.firstOrNull { it.string("type") == "student" }
+                ?: profiles.firstOrNull()
         } else {
-            profiles.firstOrNull()
+            profiles.firstOrNull { it.string("type") == "student" }
+                ?: profiles.firstOrNull()
         }
         val profileId = preferredId ?: profile?.string("id").orEmpty()
         val profileJson = profile?.toString()

@@ -166,40 +166,43 @@ class CdzSolveClient private constructor(
         // Как в MESHFOSS 2.7.3: сначала пробуем уже имеющийся aupd_token/токен
         // сессии. refresh ниже заменит его на accessTokenEom, если сервер
         // ответит; иначе останется рабочий запасной вариант.
-        var token: String? = jar["aupd_token"]?.takeIf { it.isNotBlank() }
-            ?: sessionManager.authToken
-                ?.removePrefix("Bearer ")
-                ?.trim()
-                ?.takeIf { it.isNotBlank() }
+        var eomToken: String? = null
         var profileIdOverride: String? = null
 
         // QR/cookie-вход уже содержит Session-*: дешёвый refresh.
-        // Если же Session-* нет (например, school-куки после JSON-входа),
-        // поднимаем библиотечную SSO-сессию, как MESHFOSS 2.7.3.
+        // Если же Session-* нет или refresh не вернул свежий accessTokenEom,
+        // сбрасываем протухшие Session-* и поднимаем библиотечную SSO-сессию.
         var sessionRefreshed = false
         if (CdzCookieJar.hasSessionCookies(jar)) {
             val refreshed = refreshOnce(referer)
-            if (refreshed != null) {
-                if (!refreshed.token.isNullOrBlank()) token = refreshed.token
+            if (refreshed != null && !refreshed.token.isNullOrBlank()) {
+                eomToken = refreshed.token
                 if (!refreshed.profileId.isNullOrBlank()) profileIdOverride = refreshed.profileId
-                // MESHFOSS 2.7.3 считает refresh удачным только если после него
-                // есть рабочий accessToken. Иначе поднимаем SSO-сессию.
-                sessionRefreshed = !token.isNullOrBlank()
+                sessionRefreshed = true
             }
         }
 
         if (!sessionRefreshed) {
+            jar.remove("Session-Id-External")
+            jar.remove("Session-Eom-Profile")
             val boot = CdzSessionBootstrap.bootstrap(cookies = jar, client = httpClient)
             if (boot != null) {
                 jar.putAll(boot.cookies)
-                if (!boot.token.isNullOrBlank()) token = boot.token
+                if (!boot.token.isNullOrBlank()) eomToken = boot.token
                 val refreshed = refreshOnce(referer)
                 if (refreshed != null) {
-                    if (!refreshed.token.isNullOrBlank()) token = refreshed.token
+                    if (!refreshed.token.isNullOrBlank()) eomToken = refreshed.token
                     if (!refreshed.profileId.isNullOrBlank()) profileIdOverride = refreshed.profileId
                 }
             }
         }
+
+        val token: String? = eomToken
+            ?: jar["aupd_token"]?.takeIf { it.isNotBlank() }
+            ?: sessionManager.authToken
+                ?.removePrefix("Bearer ")
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
 
         persistCookies()
         val accessToken = token?.takeIf { it.isNotBlank() } ?: return null
@@ -211,8 +214,11 @@ class CdzSolveClient private constructor(
         val preferredId = profileIdOverride?.takeIf { it.isNotBlank() }
         val profile = if (preferredId != null) {
             profiles.firstOrNull { it.string("id") == preferredId }
+                ?: profiles.firstOrNull { it.string("type") == "student" }
+                ?: profiles.firstOrNull()
         } else {
-            profiles.firstOrNull()
+            profiles.firstOrNull { it.string("type") == "student" }
+                ?: profiles.firstOrNull()
         }
         val claimProfileId = preferredId ?: profile?.string("id").orEmpty()
         val profileId = claimProfileId.ifBlank {
@@ -290,15 +296,17 @@ class CdzSolveClient private constructor(
             .orEmpty()
     }
 
-    /** Повторяет запрос один раз после переустановки сессии при 401/403. */
+    /** Повторяет запрос один раз после переустановки сессии при 401/403/500. */
     private suspend fun <T> withSessionRetry(
         call: suspend () -> retrofit2.Response<T>
     ): retrofit2.Response<T> {
         ensureSession()
         var response = call()
-        if (response.code() == 401 || response.code() == 403) {
+        if (response.code() == 401 || response.code() == 403 || response.code() == 500) {
             response.errorBody()?.close()
             auth = null
+            jar.remove("Session-Id-External")
+            jar.remove("Session-Eom-Profile")
             ensureSession()
             response = call()
         }
@@ -506,7 +514,7 @@ class CdzSolveClient private constructor(
 
     private fun JsonObject.string(key: String): String {
         val value = get(key) ?: return ""
-        return if (value.isJsonPrimitive && value.asJsonPrimitive.isString) {
+        return if (value.isJsonPrimitive) {
             value.asString.trim()
         } else {
             ""

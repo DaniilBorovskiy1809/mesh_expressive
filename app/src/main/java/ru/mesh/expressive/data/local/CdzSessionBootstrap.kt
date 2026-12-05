@@ -148,6 +148,9 @@ object CdzSessionBootstrap {
         cookies: MutableMap<String, String>,
         accept: String
     ): HttpResponse {
+        val schoolHost = runCatching { URI(url).host.orEmpty() }.getOrDefault("")
+        val bearer = cookies["aet"]?.takeIf { it.isNotBlank() }
+            ?: cookies["auth_token"]?.takeIf { it.isNotBlank() }
         val request = Request.Builder()
             .url(url)
             .get()
@@ -156,6 +159,9 @@ object CdzSessionBootstrap {
             .header("Accept-Language", "ru-RU,ru;q=0.9")
             .header("Referer", "$BASE/exam/")
             .apply {
+                if ((schoolHost.contains("school.mos.ru") || schoolHost.contains("login.mos.ru")) && !bearer.isNullOrBlank()) {
+                    header("Authorization", "Bearer $bearer")
+                }
                 if (cookies.isNotEmpty()) {
                     header("Cookie", CdzCookieJar.header(cookies))
                 }
