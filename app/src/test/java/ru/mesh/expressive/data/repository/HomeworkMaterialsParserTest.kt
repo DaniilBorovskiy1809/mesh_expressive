@@ -75,6 +75,40 @@ class HomeworkMaterialsParserTest {
     }
 
     @Test
+    fun `mergeHomeworkLists drops combined duplicate when separate homeworks exist for same subject and date`() {
+        val primary = listOf(
+            HomeworkItem(
+                id = "hw_1",
+                homeworkEntryStudentId = 101L,
+                lessonId = 500L,
+                subject = "Алгебра",
+                description = "Сделать № 123",
+                rawTargetDate = "2026-12-06"
+            ),
+            HomeworkItem(
+                id = "hw_2",
+                homeworkEntryStudentId = 102L,
+                lessonId = 500L,
+                subject = "Алгебра",
+                description = "Выучить формулы",
+                rawTargetDate = "2026-12-06"
+            )
+        )
+        val extra = listOf(
+            HomeworkItem(
+                id = "ev_combined",
+                homeworkEntryStudentId = null,
+                lessonId = 777L,
+                subject = "Алгебра",
+                description = "Сделать № 123; Выучить формулы",
+                rawTargetDate = "2026-12-06"
+            )
+        )
+        val merged = mergeHomeworkLists(primary, extra)
+        assertEquals(2, merged.size)
+    }
+
+    @Test
     fun `isDigitalTestMaterial classifies any test or kratkovremennyi test as cdz even with learn or izuchit`() {
         assertTrue(
             isDigitalTestMaterial(

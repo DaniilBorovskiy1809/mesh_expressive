@@ -26,7 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
@@ -71,11 +73,14 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
     val activeTitle by viewModel.activeTestExecutionTitle.collectAsState()
     val profile by viewModel.studentProfile.collectAsState()
     val context = LocalContext.current
+    val isAppDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
 
     if (activeUrl != null) {
         val targetUrl = activeUrl!!
         var progress by remember { mutableIntStateOf(0) }
         var isPageLoading by remember { mutableStateOf(true) }
+        var isCdzDarkTheme by remember(targetUrl, isAppDark) { mutableStateOf(isAppDark) }
+        val isCdzDarkThemeState = rememberUpdatedState(isCdzDarkTheme)
         var webViewRef by remember { mutableStateOf<WebView?>(null) }
         var webViewInstanceKey by remember(targetUrl) { mutableIntStateOf(0) }
         var loadErrorText by remember(targetUrl) { mutableStateOf<String?>(null) }
@@ -123,6 +128,15 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                             }
                         },
                         actions = {
+                            ExpressiveIconButton(
+                                tooltipText = if (isCdzDarkTheme) "Светлая тема ЦДЗ" else "Тёмная тема ЦДЗ",
+                                onClick = { isCdzDarkTheme = !isCdzDarkTheme }
+                            ) {
+                                Icon(
+                                    imageVector = if (isCdzDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = if (isCdzDarkTheme) "Светлая тема ЦДЗ" else "Тёмная тема ЦДЗ"
+                                )
+                            }
                             ExpressiveIconButton(tooltipText = "Копировать задания для ИИ", onClick = {
                                 val wv = webViewRef ?: return@ExpressiveIconButton
                                 val nonce = UUID.randomUUID().toString()
@@ -154,13 +168,26 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(paddingValues)
+                        .background(if (isCdzDarkTheme) Color(0xFF121318) else Color.White)
                 ) {
+                    LaunchedEffect(isCdzDarkTheme, webViewRef) {
+                        val wv = webViewRef ?: return@LaunchedEffect
+                        wv.setBackgroundColor(
+                            if (isCdzDarkTheme) android.graphics.Color.parseColor("#121318")
+                            else android.graphics.Color.WHITE
+                        )
+                        wv.evaluateJavascript(buildCdzDarkThemeJs(isCdzDarkTheme), null)
+                    }
                     key(targetUrl, webViewInstanceKey) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             WebView(ctx).apply {
                                 webViewRef = this
+                                setBackgroundColor(
+                                    if (isCdzDarkThemeState.value) android.graphics.Color.parseColor("#121318")
+                                    else android.graphics.Color.WHITE
+                                )
                                 layoutParams = android.view.ViewGroup.LayoutParams(
                                     android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                                     android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -283,11 +310,13 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                         isPageLoading = true
                                         loadErrorText = null
                                         view?.evaluateJavascript(buildCdzNetworkHookJs(), null)
+                                        view?.evaluateJavascript(buildCdzDarkThemeJs(isCdzDarkThemeState.value), null)
                                     }
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         isPageLoading = false
                                         view?.evaluateJavascript(buildCdzNetworkHookJs(), null)
+                                        view?.evaluateJavascript(buildCdzDarkThemeJs(isCdzDarkThemeState.value), null)
                                     }
 
                                     override fun onReceivedHttpError(
@@ -1384,6 +1413,47 @@ private fun formatOptionElement(opt: com.google.gson.JsonElement?): String {
     }
 }
 
+private fun buildCdzDarkThemeJs(enabled: Boolean): String {
+    if (!enabled) {
+        return """
+            (function() {
+                var el = document.getElementById('mesh-expressive-dark-theme');
+                if (el && el.parentNode) el.parentNode.removeChild(el);
+                if (document.documentElement) {
+                    document.documentElement.style.colorScheme = '';
+                }
+            })();
+        """.trimIndent()
+    }
+    return """
+        (function() {
+            var styleId = 'mesh-expressive-dark-theme';
+            var css = [
+                'html {',
+                '  filter: invert(0.92) hue-rotate(180deg) !important;',
+                '  background-color: #eceef2 !important;',
+                '  color-scheme: dark !important;',
+                '}',
+                'img:not([src*=".svg"]):not(.katex img):not(.math img),',
+                'picture, video, canvas, iframe,',
+                '[style*="background-image"]:not(.katex *):not(.mjx-container *) {',
+                '  filter: invert(1) hue-rotate(180deg) !important;',
+                '}'
+            ].join('\n');
+            var el = document.getElementById(styleId);
+            if (!el) {
+                el = document.createElement('style');
+                el.id = styleId;
+                el.type = 'text/css';
+                (document.head || document.documentElement).appendChild(el);
+            }
+            if (el.textContent !== css) {
+                el.textContent = css;
+            }
+        })();
+    """.trimIndent()
+}
+
 private fun buildCdzNetworkHookJs(): String {
     return """
         (function() {
@@ -1490,6 +1560,48 @@ private fun buildCdzExtractionJs(nonce: String): String {
                 return ORIGIN + '/' + s;
             }
 
+            function normalizeRichNodes(root) {
+                if (!root) return;
+                var katexAnns = root.querySelectorAll('annotation[encoding="application/x-tex"]');
+                for (var k = 0; k < katexAnns.length; k++) {
+                    var katexRoot = katexAnns[k].closest('.katex')
+                        || katexAnns[k].closest('mjx-container')
+                        || katexAnns[k].closest('math')
+                        || katexAnns[k].parentElement;
+                    var texVal = (katexAnns[k].textContent || '').trim();
+                    if (katexRoot && texVal && katexRoot.parentNode) {
+                        katexRoot.replaceWith(document.createTextNode(' ' + DOLLAR + texVal + DOLLAR + ' '));
+                    }
+                }
+
+                var mathAriaNodes = root.querySelectorAll('.katex[aria-label], mjx-container[aria-label], [role="math"][aria-label]');
+                for (var m = 0; m < mathAriaNodes.length; m++) {
+                    var mNode = mathAriaNodes[m];
+                    if (!mNode.parentNode) continue;
+                    var mLabel = (mNode.getAttribute('aria-label') || '').trim();
+                    if (mLabel) {
+                        mNode.replaceWith(document.createTextNode(' ' + mLabel + ' '));
+                    }
+                }
+
+                var scripts = root.querySelectorAll('sup, sub');
+                for (var s = scripts.length - 1; s >= 0; s--) {
+                    var node = scripts[s];
+                    if (!node || !node.parentNode) continue;
+                    var tag = node.tagName.toLowerCase();
+                    var prefix = (tag === 'sup') ? '^' : '_';
+                    var content = (node.textContent || '').replace(/\s+/g, ' ').trim();
+                    if (!content) {
+                        node.replaceWith(document.createTextNode(''));
+                        continue;
+                    }
+                    var formatted = /^(?:\d+|[a-zA-Zа-яА-ЯёЁ])$/.test(content)
+                        ? (prefix + content)
+                        : (prefix + '(' + content + ')');
+                    node.replaceWith(document.createTextNode(formatted));
+                }
+            }
+
             function stripHtml(raw) {
                 if (raw === null || raw === undefined) return '';
                 var str = String(raw);
@@ -1497,14 +1609,7 @@ private fun buildCdzExtractionJs(nonce: String): String {
                 var div = document.createElement('div');
                 div.innerHTML = str;
 
-                var katexAnns = div.querySelectorAll('annotation[encoding="application/x-tex"]');
-                for (var k = 0; k < katexAnns.length; k++) {
-                    var katexRoot = katexAnns[k].closest('.katex') || katexAnns[k].parentElement;
-                    var texVal = (katexAnns[k].textContent || '').trim();
-                    if (katexRoot && texVal) {
-                        katexRoot.replaceWith(document.createTextNode(' ' + DOLLAR + texVal + DOLLAR + ' '));
-                    }
-                }
+                normalizeRichNodes(div);
 
                 var imgs = div.querySelectorAll('img');
                 for (var i = 0; i < imgs.length; i++) {
@@ -2078,12 +2183,7 @@ private fun buildCdzExtractionJs(nonce: String): String {
                     source = 'dom';
                     nodes.forEach(function(el, idx) {
                         var clone = el.cloneNode(true);
-                        var katexAnns = clone.querySelectorAll('annotation[encoding="application/x-tex"]');
-                        for (var k = 0; k < katexAnns.length; k++) {
-                            var kr = katexAnns[k].closest('.katex') || katexAnns[k].parentElement;
-                            var tv = (katexAnns[k].textContent || '').trim();
-                            if (kr && tv) kr.replaceWith(document.createTextNode(' ' + DOLLAR + tv + DOLLAR + ' '));
-                        }
+                        normalizeRichNodes(clone);
                         var imgs = el.querySelectorAll('img');
                         var tags = [];
                         for (var ii = 0; ii < imgs.length; ii++) {

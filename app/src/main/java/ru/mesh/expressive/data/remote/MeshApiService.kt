@@ -383,6 +383,17 @@ interface MeshFamilyWebApi {
         @Header("Authorization") bearerToken: String? = null
     ): Response<SubjectMarksShortResponseDTO>
 
+    @GET("subject_marks/for_subject")
+    suspend fun getSubjectMarksForSubject(
+        @Header("Auth-Token") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familyweb",
+        @Query("student_id") studentId: Long,
+        @Query("subject_id") subjectId: Long,
+        @Header("Cache-Control") cacheControl: String? = null,
+        @Header("Authorization") bearerToken: String? = null
+    ): Response<SubjectMarksForSubjectResponseDTO>
+
     @GET("periods_schedules")
     suspend fun getPeriodsSchedules(
         @Header("Auth-Token") token: String,
@@ -661,6 +672,17 @@ interface MeshFamilyMobileApi {
         @Query("student_id") studentId: Long,
         @Header("Cache-Control") cacheControl: String? = null
     ): Response<SubjectMarksShortResponseDTO>
+
+    @GET("subject_marks/for_subject")
+    suspend fun getSubjectMarksForSubject(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("student_id") studentId: Long,
+        @Query("subject_id") subjectId: Long,
+        @Header("Cache-Control") cacheControl: String? = null
+    ): Response<SubjectMarksForSubjectResponseDTO>
 
     @GET("periods_schedules")
     suspend fun getPeriodsSchedules(

@@ -176,11 +176,44 @@ internal fun mergeHomeworkLists(
     val merged = linkedMapOf<String, HomeworkItem>()
     val entryIdToKey = mutableMapOf<Long, String>()
     val lessonSubjectToKey = mutableMapOf<Pair<Long, String>, String>()
+    val subjectDateDescs = mutableMapOf<Pair<String, String>, MutableSet<String>>()
+
+    fun normalizeHwText(text: String): String =
+        text.trim().replace(Regex("\\s+"), " ").lowercase()
+
+    fun isCombinedDuplicate(item: HomeworkItem, subjectKey: Pair<String, String>): Boolean {
+        val existingDescs = subjectDateDescs[subjectKey] ?: return false
+        if (existingDescs.isEmpty()) return false
+        val normFull = normalizeHwText(item.description)
+        if (normFull.isBlank() || normFull in existingDescs) return true
+        val parts = item.description.split(Regex("[;\n\r]+"))
+            .map { normalizeHwText(it) }
+            .filter { it.isNotBlank() }
+        if (parts.size >= 2 && parts.all { part ->
+                part in existingDescs || existingDescs.any { ex -> ex.contains(part) || part.contains(ex) }
+            }
+        ) {
+            return true
+        }
+        val matchedCount = existingDescs.count { ex -> ex.length >= 3 && normFull.contains(ex) }
+        if (matchedCount >= 2) {
+            var remainder = normFull
+            existingDescs.sortedByDescending { it.length }.forEach { ex ->
+                if (ex.length >= 3) remainder = remainder.replace(ex, "")
+            }
+            if (remainder.replace(Regex("[\\s;,.•·\\-]+"), "").isBlank()) {
+                return true
+            }
+        }
+        return false
+    }
 
     (primaryHwList + extraHwList).forEach { item ->
         val dateKey = item.rawTargetDate.ifBlank { item.rawDueDate }.trim()
+        val subjectNorm = item.subject.trim().lowercase()
+        val subjectDateKey = subjectNorm to dateKey
         val entryId = item.homeworkEntryStudentId?.takeIf { it > 0L }
-        val lessonKey = item.lessonId?.takeIf { it > 0L }?.let { it to item.subject.trim().lowercase() }
+        val lessonKey = item.lessonId?.takeIf { it > 0L }?.let { it to subjectNorm }
         val fallbackKey = "${item.subject}_${item.description.trim()}_$dateKey"
 
         val existingKey = (entryId?.let { entryIdToKey[it] })
@@ -189,9 +222,16 @@ internal fun mergeHomeworkLists(
 
         val existing = merged[existingKey]
         if (existing == null) {
+            if (entryId == null && isCombinedDuplicate(item, subjectDateKey)) {
+                return@forEach
+            }
             merged[existingKey] = item
             if (entryId != null) entryIdToKey[entryId] = existingKey
             if (lessonKey != null) lessonSubjectToKey.putIfAbsent(lessonKey, existingKey)
+            val normDesc = normalizeHwText(item.description)
+            if (normDesc.isNotBlank()) {
+                subjectDateDescs.getOrPut(subjectDateKey) { mutableSetOf() }.add(normDesc)
+            }
         } else {
             merged[existingKey] = existing.copy(
                 lessonId = existing.lessonId ?: item.lessonId,
@@ -3019,10 +3059,90 @@ class MeshRepository(val sessionManager: SessionManager) {
                 val marksResp = marksRespDeferred.await()
                 if (marksResp.isSuccessful && marksResp.body()?.payload != null) {
                     val subjectsList = marksResp.body()!!.payload.orEmpty()
+
+                    // Для предметов, где /subject_marks/short вернул не все оценки (например, в колледжах или при >5 оценок),
+                    // дозагружаем полный список оценок и периодов через /subject_marks/for_subject
+                    val subjectIdsToFetch = subjectsList.mapNotNull { subj ->
+                        val sId = subj.subjectId ?: 0L
+                        if (sId <= 0L) return@mapNotNull null
+                        val sName = subj.subjectName ?: ""
+                        val rawCount = rawMarksMap.values.count { rm ->
+                            rm.subjectId == sId || (sName.isNotBlank() && rm.subjectName.equals(sName, ignoreCase = true))
+                        }
+                        val shortCount = subj.marks?.size ?: 0
+                        val declaredCount = subj.count ?: 0
+                        val needsFull = declaredCount > maxOf(rawCount, shortCount) ||
+                            (RegionRegistry.currentRegion.isCollege && (shortCount >= 5 || subj.periods.isNullOrEmpty())) ||
+                            (subj.periods.isNullOrEmpty() && declaredCount > 0)
+                        if (needsFull) sId else null
+                    }.distinct()
+
+                    val forSubjectMap = mutableMapOf<Long, SubjectMarksForSubjectResponseDTO>()
+                    subjectIdsToFetch.chunked(5).forEach { batch ->
+                        val batchResults = batch.map { sId ->
+                            async {
+                                runCatching {
+                                    val resp = fetchMobileOrWeb(
+                                        mobileCall = { bearer ->
+                                            MeshNetworkClient.familyMobileApi.getSubjectMarksForSubject(
+                                                bearer, dynamicProfileId, RegionRegistry.currentRegion.mesSubsystem, "diary-mobile", dynamicStudentId, sId, cacheControlHeader
+                                            )
+                                        },
+                                        webCall = { raw, bearer ->
+                                            MeshNetworkClient.familyWebApi.getSubjectMarksForSubject(
+                                                token = raw,
+                                                profileId = dynamicProfileId,
+                                                studentId = dynamicStudentId,
+                                                subjectId = sId,
+                                                cacheControl = cacheControlHeader,
+                                                bearerToken = bearer
+                                            )
+                                        }
+                                    )
+                                    if (resp.isSuccessful) resp.body()?.let { sId to it } else null
+                                }.getOrNull()
+                            }
+                        }.awaitAll().filterNotNull()
+                        batchResults.forEach { (sId, body) -> forSubjectMap[sId] = body }
+                    }
+
+                    fun mapWithDateMark(m: MarkWithDateDTO, subjectName: String, subjectId: Long): MarkItem {
+                        val mid = m.id?.toString() ?: ""
+                        val detailed = rawMarksMap[mid]
+                        val rawStr = m.value?.trim() ?: detailed?.value?.trim() ?: ""
+                        val isPt = m.isPoint == true || detailed?.isPoint == true || !m.pointDate.isNullOrBlank() || !detailed?.pointDate.isNullOrBlank() || rawStr.endsWith(".") || rawStr == "."
+                        val cleanStr = rawStr.removeSuffix(".").removeSuffix("*").trim()
+                        val cleanVal = cleanStr.toIntOrNull() ?: 0
+                        val ptDate = detailed?.pointDate ?: m.pointDate
+                        val isPtCorrected = rawStr.contains("*") || rawStr.endsWith("*")
+                        return MarkItem(
+                            id = mid,
+                            subject = subjectName,
+                            subjectId = detailed?.subjectId ?: subjectId,
+                            value = cleanVal,
+                            rawValue = rawStr,
+                            isPoint = isPt,
+                            pointDate = ptDate,
+                            weight = detailed?.weight ?: m.weight ?: 1.0,
+                            date = detailed?.date ?: m.date ?: "",
+                            topic = detailed?.controlFormName ?: m.controlFormName ?: detailed?.comment ?: m.comment ?: "",
+                            isExam = detailed?.isExam ?: (m.isExam == true),
+                            controlFormName = detailed?.controlFormName ?: m.controlFormName,
+                            comment = detailed?.comment ?: m.comment,
+                            createdAt = detailed?.createdAt,
+                            isPointCorrected = isPtCorrected,
+                            hasCorrection = isPtCorrected
+                        )
+                    }
+
                     val summaries = subjectsList.map { subj ->
-                        val avg = subj.average?.replace(",", ".")?.toDoubleOrNull() ?: 0.0
                         val sName = subj.subjectName ?: ""
                         val sId = subj.subjectId ?: 0L
+                        val forSubj = forSubjectMap[sId]
+                        val avg = (forSubj?.average ?: forSubj?.averageByAll ?: subj.average)
+                            ?.replace(",", ".")?.toDoubleOrNull()
+                            ?: subj.average?.replace(",", ".")?.toDoubleOrNull()
+                            ?: 0.0
 
                         // 1. Сначала берём полные детальные оценки из /marks для данного предмета (если есть)
                         val marksForSubjFromAll = rawMarksMap.values.filter { rm ->
@@ -3031,61 +3151,48 @@ class MeshRepository(val sessionManager: SessionManager) {
                         }
 
                         val mappedFromRaw = marksForSubjFromAll.map { rm ->
-                                val mid = rm.id?.toString() ?: ""
-                                val rawStr = rm.value?.trim() ?: ""
-                                val isPt = rm.isPoint == true || !rm.pointDate.isNullOrBlank() || rawStr.endsWith(".") || rawStr == "."
-                                val cleanStr = rawStr.removeSuffix(".").removeSuffix("*").trim()
-                                val cleanVal = cleanStr.toIntOrNull() ?: 0
-                                val isPtCorrected = rawStr.contains("*") || rawStr.endsWith("*")
-                                MarkItem(
-                                    id = mid,
-                                    subject = sName.ifBlank { rm.subjectName ?: "" },
-                                    subjectId = if (sId > 0) sId else (rm.subjectId ?: 0L),
-                                    value = cleanVal,
-                                    rawValue = rawStr,
-                                    isPoint = isPt,
-                                    pointDate = rm.pointDate,
-                                    weight = rm.weight ?: 1.0,
-                                    date = rm.date ?: "",
-                                    topic = rm.controlFormName ?: rm.comment ?: "",
-                                    isExam = rm.isExam == true,
-                                    controlFormName = rm.controlFormName,
-                                    comment = rm.comment,
-                                    createdAt = rm.createdAt,
-                                    isPointCorrected = isPtCorrected,
-                                    hasCorrection = isPtCorrected
-                                )
-                            }
+                            val mid = rm.id?.toString() ?: ""
+                            val rawStr = rm.value?.trim() ?: ""
+                            val isPt = rm.isPoint == true || !rm.pointDate.isNullOrBlank() || rawStr.endsWith(".") || rawStr == "."
+                            val cleanStr = rawStr.removeSuffix(".").removeSuffix("*").trim()
+                            val cleanVal = cleanStr.toIntOrNull() ?: 0
+                            val isPtCorrected = rawStr.contains("*") || rawStr.endsWith("*")
+                            MarkItem(
+                                id = mid,
+                                subject = sName.ifBlank { rm.subjectName ?: "" },
+                                subjectId = if (sId > 0) sId else (rm.subjectId ?: 0L),
+                                value = cleanVal,
+                                rawValue = rawStr,
+                                isPoint = isPt,
+                                pointDate = rm.pointDate,
+                                weight = rm.weight ?: 1.0,
+                                date = rm.date ?: "",
+                                topic = rm.controlFormName ?: rm.comment ?: "",
+                                isExam = rm.isExam == true,
+                                controlFormName = rm.controlFormName,
+                                comment = rm.comment,
+                                createdAt = rm.createdAt,
+                                isPointCorrected = isPtCorrected,
+                                hasCorrection = isPtCorrected
+                            )
+                        }
+                        val sourcePeriods = forSubj?.periods?.takeIf { it.isNotEmpty() } ?: subj.periods.orEmpty()
+                        val mappedFromForSubj = sourcePeriods.flatMap { it.marks.orEmpty() }.map { m ->
+                            mapWithDateMark(m, sName, sId)
+                        }
                         val mappedFromShort = subj.marks.orEmpty().map { m ->
-                                val mid = m.id?.toString() ?: ""
-                                val detailed = rawMarksMap[mid]
-                                val rawStr = m.value?.trim() ?: detailed?.value?.trim() ?: ""
-                                val isPt = m.isPoint == true || detailed?.isPoint == true || !m.pointDate.isNullOrBlank() || !detailed?.pointDate.isNullOrBlank() || rawStr.endsWith(".") || rawStr == "."
-                                val cleanStr = rawStr.removeSuffix(".").removeSuffix("*").trim()
-                                val cleanVal = cleanStr.toIntOrNull() ?: 0
-                                val ptDate = detailed?.pointDate ?: m.pointDate
-                                val isPtCorrected = rawStr.contains("*") || rawStr.endsWith("*")
-                                MarkItem(
-                                    id = mid,
-                                    subject = sName,
-                                    subjectId = detailed?.subjectId ?: sId,
-                                    value = cleanVal,
-                                    rawValue = rawStr,
-                                    isPoint = isPt,
-                                    pointDate = ptDate,
-                                    weight = detailed?.weight ?: m.weight ?: 1.0,
-                                    date = detailed?.date ?: m.date ?: "",
-                                    topic = detailed?.controlFormName ?: m.controlFormName ?: detailed?.comment ?: m.comment ?: "",
-                                    isExam = detailed?.isExam ?: (m.isExam == true),
-                                    controlFormName = detailed?.controlFormName ?: m.controlFormName,
-                                    comment = detailed?.comment ?: m.comment,
-                                    createdAt = detailed?.createdAt,
-                                    isPointCorrected = isPtCorrected,
-                                    hasCorrection = isPtCorrected
-                                )
+                            mapWithDateMark(m, sName, sId)
+                        }
+                        val mergedMarks = LinkedHashMap<String, MarkItem>()
+                        val unnamedMarks = mutableListOf<MarkItem>()
+                        (mappedFromRaw + mappedFromForSubj + mappedFromShort).forEach { item ->
+                            if (item.id.isBlank()) {
+                                unnamedMarks.add(item)
+                            } else if (!mergedMarks.containsKey(item.id)) {
+                                mergedMarks[item.id] = item
                             }
-                        val existingIds = mappedFromRaw.mapNotNull { it.id.takeIf(String::isNotBlank) }.toHashSet()
-                        val marksList = (mappedFromRaw + mappedFromShort.filter { it.id.isBlank() || it.id !in existingIds })
+                        }
+                        val marksList = (mergedMarks.values + unnamedMarks)
                             .sortedWith(
                                 compareByDescending<MarkItem> { it.createdAt ?: it.date }
                                     .thenByDescending { it.id.toLongOrNull() ?: 0L }
@@ -3093,37 +3200,10 @@ class MeshRepository(val sessionManager: SessionManager) {
 
                         val fixedVal = subj.fixedValue?.trim()?.ifBlank { null }
                         val periodStartYear = ru.mesh.expressive.util.DateUtils.getAcademicStartYear()
-                        val rawPeriodsInfo = subj.periods.orEmpty().map { p ->
+                        val rawPeriodsInfo = sourcePeriods.map { p ->
                             val pAvg = p.value?.replace(",", ".")?.toDoubleOrNull() ?: 0.0
                             val pFixed = p.fixedValue?.trim()?.ifBlank { null }
-                            val pMarks = p.marks.orEmpty().map { pm ->
-                                val mid = pm.id?.toString() ?: ""
-                                val detailed = rawMarksMap[mid]
-                                val rawStr = pm.value?.trim() ?: detailed?.value?.trim() ?: ""
-                                val isPt = pm.isPoint == true || detailed?.isPoint == true || !pm.pointDate.isNullOrBlank() || !detailed?.pointDate.isNullOrBlank() || rawStr.endsWith(".") || rawStr == "."
-                                val cleanStr = rawStr.removeSuffix(".").removeSuffix("*").trim()
-                                val cleanVal = cleanStr.toIntOrNull() ?: 0
-                                val ptDate = detailed?.pointDate ?: pm.pointDate
-                                val isPtCorrected = rawStr.contains("*") || rawStr.endsWith("*")
-                                MarkItem(
-                                    id = mid,
-                                    subject = sName,
-                                    subjectId = detailed?.subjectId ?: sId,
-                                    value = cleanVal,
-                                    rawValue = rawStr,
-                                    isPoint = isPt,
-                                    pointDate = ptDate,
-                                    weight = detailed?.weight ?: pm.weight ?: 1.0,
-                                    date = detailed?.date ?: pm.date ?: "",
-                                    topic = detailed?.controlFormName ?: pm.controlFormName ?: detailed?.comment ?: pm.comment ?: "",
-                                    isExam = detailed?.isExam ?: (pm.isExam == true),
-                                    controlFormName = detailed?.controlFormName ?: pm.controlFormName,
-                                    comment = detailed?.comment ?: pm.comment,
-                                    createdAt = detailed?.createdAt,
-                                    isPointCorrected = isPtCorrected,
-                                    hasCorrection = isPtCorrected
-                                )
-                            }
+                            val pMarks = p.marks.orEmpty().map { pm -> mapWithDateMark(pm, sName, sId) }
                             val pStart = ru.mesh.expressive.util.DateUtils.normalizePeriodDate(p.startIso ?: p.start, periodStartYear)
                             val pEnd = ru.mesh.expressive.util.DateUtils.normalizePeriodDate(p.endIso ?: p.end, periodStartYear)
                             val pMarkIds = pMarks.mapNotNull { it.id.takeIf(String::isNotBlank) }.toHashSet()

@@ -469,6 +469,15 @@ data class SubjectMarksShortResponseDTO(
     @SerializedName("payload") val payload: List<SubjectMarksShortItemDTO>? = null
 )
 
+data class SubjectMarksForSubjectResponseDTO(
+    @SerializedName("subject_id") val subjectId: Long? = null,
+    @SerializedName("subject_name") val subjectName: String? = null,
+    @SerializedName("average") val average: String? = null,
+    @SerializedName("average_by_all") val averageByAll: String? = null,
+    @SerializedName("dynamic") val dynamic: String? = null,
+    @SerializedName("periods") val periods: List<SubjectMarksPeriodItemDTO>? = null
+)
+
 data class SubjectMarksShortItemDTO(
     @SerializedName("subject_id") val subjectId: Long? = null,
     @SerializedName("subject_name") val subjectName: String? = null,

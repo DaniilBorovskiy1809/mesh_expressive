@@ -434,7 +434,9 @@ object DateUtils {
         today: String
     ): SubjectSummary {
         if (period.id == "all") {
-            val yearAvg = if (subj.marks.isNotEmpty()) {
+            val expectedCount = subj.periods.sumOf { it.count }.takeIf { it > 0 } ?: subj.marks.size
+            val hasIncompleteMarks = subj.averageMark > 0.0 && subj.marks.size < expectedCount
+            val yearAvg = if (!hasIncompleteMarks && subj.marks.isNotEmpty()) {
                 subj.getEffectiveAverage(showWeighted).takeIf { it > 0.0 } ?: subj.averageMark
             } else {
                 subj.averageMark
