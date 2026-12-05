@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
@@ -76,6 +77,7 @@ import kotlinx.coroutines.launch
 import ru.mesh.expressive.data.model.StudentProfile
 import ru.mesh.expressive.ui.theme.PillShape
 import ru.mesh.expressive.ui.viewmodel.MainTab
+import ru.mesh.expressive.util.ProfileNameFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -679,19 +681,36 @@ private fun TopMenuProfileHeader(
                         contentScale = ContentScale.Crop
                     )
                 } else {
-                    val initials = "${profile.firstName.firstOrNull() ?: 'М'}${profile.lastName.firstOrNull() ?: 'Э'}"
-                    Text(
-                        text = initials,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
+                    val initials = ProfileNameFormatter.initials(profile.firstName, profile.lastName)
+                    if (initials.isNotBlank()) {
+                        Text(
+                            text = initials,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.AccountCircle,
+                            contentDescription = "Профиль",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
+                val displayName = ProfileNameFormatter
+                    .fullName(profile.firstName, profile.lastName)
+                    .ifBlank { "Профиль" }
+                val regionLabel = if (ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isMoscowRegion) {
+                    "МЭШ"
+                } else {
+                    ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.shortName
+                }
                 Text(
-                    text = "${profile.firstName} ${profile.lastName}".trim().ifBlank { "Профиль" },
+                    text = displayName,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -702,7 +721,7 @@ private fun TopMenuProfileHeader(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = if (profile.className.isNotBlank()) "${profile.className} • МЭШ" else "МЭШ",
+                        text = if (profile.className.isNotBlank()) "${profile.className} • $regionLabel" else regionLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
