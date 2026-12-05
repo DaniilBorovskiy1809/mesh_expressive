@@ -841,7 +841,7 @@ private fun DashboardBlockItemContent(
                         .padding(20.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val initials = ProfileNameFormatter.initials(profile.firstName, profile.lastName)
+                    val display = ProfileNameFormatter.resolve(profile)
                     Box(
                         modifier = Modifier
                             .size(64.dp)
@@ -849,19 +849,23 @@ private fun DashboardBlockItemContent(
                             .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (initials.isNotBlank()) {
-                            Text(
-                                text = initials,
+                        when {
+                            display.initials.isNotBlank() -> Text(
+                                text = display.initials,
                                 color = MaterialTheme.colorScheme.onPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 22.sp
                             )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Person,
-                                contentDescription = "Профиль",
-                                tint = MaterialTheme.colorScheme.onPrimary,
+                            display.isError -> Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = display.name,
+                                tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(32.dp)
+                            )
+                            else -> CircularProgressIndicator(
+                                modifier = Modifier.size(28.dp),
+                                strokeWidth = 2.5.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
                             )
                         }
                     }
@@ -871,10 +875,14 @@ private fun DashboardBlockItemContent(
                     Column(modifier = Modifier.weight(1f)) {
                         val firstName = ProfileNameFormatter.cleanPart(profile.firstName)
                         Text(
-                            text = if (firstName.isNotBlank()) "Привет, $firstName!" else "Дневник МЭШ",
+                            text = when {
+                                firstName.isNotBlank() -> "Привет, $firstName!"
+                                display.isError || display.isLoading -> display.name
+                                else -> "Дневник МЭШ"
+                            },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         if (profile.className.isNotBlank() || profile.schoolName.isNotBlank()) {

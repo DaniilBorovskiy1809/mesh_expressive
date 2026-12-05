@@ -31,9 +31,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -681,40 +682,43 @@ private fun TopMenuProfileHeader(
                         contentScale = ContentScale.Crop
                     )
                 } else {
-                    val initials = ProfileNameFormatter.initials(profile.firstName, profile.lastName)
-                    if (initials.isNotBlank()) {
-                        Text(
-                            text = initials,
+                    val display = ProfileNameFormatter.resolve(profile)
+                    when {
+                        display.initials.isNotBlank() -> Text(
+                            text = display.initials,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.AccountCircle,
-                            contentDescription = "Профиль",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(28.dp)
+                        display.isError -> Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = display.name,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        else -> CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                val displayName = ProfileNameFormatter
-                    .fullName(profile.firstName, profile.lastName)
-                    .ifBlank { "Профиль" }
+                val display = ProfileNameFormatter.resolve(profile)
                 val regionLabel = if (ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isMoscowRegion) {
                     "МЭШ"
                 } else {
                     ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.shortName
                 }
                 Text(
-                    text = displayName,
+                    text = display.name,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
