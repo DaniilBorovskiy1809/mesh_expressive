@@ -120,6 +120,7 @@ import ru.mesh.expressive.ui.theme.MoskvionokBlue
 import ru.mesh.expressive.ui.theme.PillShape
 import ru.mesh.expressive.ui.theme.ScoreGreen
 import ru.mesh.expressive.util.DateUtils
+import ru.mesh.expressive.util.ProfileNameFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -1104,17 +1105,27 @@ private fun DashboardBlockMiniPreview(
                             .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center
                     ) {
-                        val initials = "${profile.firstName.firstOrNull() ?: 'М'}${profile.lastName.firstOrNull() ?: 'Э'}"
-                        Text(
-                            text = initials,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
+                        val initials = ProfileNameFormatter.initials(profile.firstName, profile.lastName)
+                        if (initials.isNotBlank()) {
+                            Text(
+                                text = initials,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = "Профиль",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                     Column {
+                        val firstName = ProfileNameFormatter.cleanPart(profile.firstName)
                         Text(
-                            text = if (profile.firstName.isNotBlank()) "Привет, ${profile.firstName}!" else "Привет, Ученик!",
+                            text = if (firstName.isNotBlank()) "Привет, $firstName!" else "Привет, Ученик!",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer

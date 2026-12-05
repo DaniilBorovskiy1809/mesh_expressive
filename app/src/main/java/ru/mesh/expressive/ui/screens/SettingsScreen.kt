@@ -64,6 +64,7 @@ import ru.mesh.expressive.ui.components.*
 import ru.mesh.expressive.ui.components.searchHighlight
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MainTab
+import ru.mesh.expressive.util.ProfileNameFormatter
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import kotlin.math.roundToInt
 
@@ -279,13 +280,22 @@ fun SettingsScreen(
                                         contentScale = ContentScale.Crop
                                     )
                                 } else {
-                                    val initials = "${profile.firstName.firstOrNull() ?: 'М'}${profile.lastName.firstOrNull() ?: 'Э'}"
-                                    Text(
-                                        text = initials,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    val initials = ProfileNameFormatter.initials(profile.firstName, profile.lastName)
+                                    if (initials.isNotBlank()) {
+                                        Text(
+                                            text = initials,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Person,
+                                            contentDescription = "Профиль",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                    }
                                 }
                             }
 
@@ -312,8 +322,13 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(14.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
+                            val displayName = if (viewModel.isLoggedIn) {
+                                ProfileNameFormatter.fullName(profile.firstName, profile.lastName).ifBlank { "Профиль" }
+                            } else {
+                                "Демо-режим"
+                            }
                             Text(
-                                text = if (viewModel.isLoggedIn) "${profile.firstName} ${profile.lastName}" else "Демо-режим",
+                                text = displayName,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -1474,13 +1489,22 @@ fun SettingsScreen(
                                 contentScale = ContentScale.Crop
                             )
                         } else {
-                            val initials = "${profile.firstName.firstOrNull() ?: 'М'}${profile.lastName.firstOrNull() ?: 'Э'}"
-                            Text(
-                                text = initials,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold
-                            )
+                            val initials = ProfileNameFormatter.initials(profile.firstName, profile.lastName)
+                            if (initials.isNotBlank()) {
+                                Text(
+                                    text = initials,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Person,
+                                    contentDescription = "Профиль",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(52.dp)
+                                )
+                            }
                         }
 
                         if (isAvatarLoading) {
@@ -1502,12 +1526,18 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
-                        text = if (profile.firstName.isNotBlank()) "${profile.firstName} ${profile.lastName}" else "Ученик МЭШ",
+                        text = ProfileNameFormatter.fullName(profile.firstName, profile.lastName).ifBlank { "Профиль" },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (profile.className.isNotBlank()) "${profile.className} класс" else "Московская электронная школа",
+                        text = if (profile.className.isNotBlank()) {
+                            "${profile.className} класс"
+                        } else if (ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isMoscowRegion) {
+                            "Московская электронная школа"
+                        } else {
+                            ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.shortName
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
