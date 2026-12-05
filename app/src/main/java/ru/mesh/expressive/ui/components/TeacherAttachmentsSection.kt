@@ -1,5 +1,11 @@
 package ru.mesh.expressive.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -38,12 +45,19 @@ fun TeacherAttachmentsSection(
     val context = LocalContext.current
     val downloadedFiles by viewModel.downloadedFileNames.collectAsState()
     val downloadingUrl by viewModel.currentlyDownloadingUrl.collectAsState()
+    var isExpanded by remember(files) { mutableStateOf(false) }
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        label = "teacher_files_arrow"
+    )
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { isExpanded = !isExpanded }
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -74,11 +88,33 @@ fun TeacherAttachmentsSection(
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = if (isExpanded) "Свернуть" else "Развернуть",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = if (isExpanded) "Свернуть" else "Развернуть",
+                modifier = Modifier
+                    .size(18.dp)
+                    .graphicsLayer { rotationZ = arrowRotation },
+                tint = MaterialTheme.colorScheme.primary
+            )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+        Column(
+            modifier = Modifier.padding(top = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
         files.forEachIndexed { idx, fileMat ->
             val ext = fileMat.title.substringAfterLast('.', "").lowercase()
             val (icon, tintColor) = getFileVisuals(ext)
@@ -247,6 +283,7 @@ fun TeacherAttachmentsSection(
                     }
                 }
             }
+        }
         }
         }
     }

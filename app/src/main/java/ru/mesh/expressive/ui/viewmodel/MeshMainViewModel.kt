@@ -25,12 +25,17 @@ import ru.mesh.expressive.data.local.CookieRefresh
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.data.remote.AttestationResponseDTO
+import ru.mesh.expressive.data.remote.CdzResultUrl
 import ru.mesh.expressive.data.remote.GitHubReleaseInfo
 import ru.mesh.expressive.data.remote.GitHubUpdateManager
 import ru.mesh.expressive.data.remote.RegionRegistry
 import ru.mesh.expressive.data.remote.StudentCardDTO
 import ru.mesh.expressive.data.remote.StudentCardQrDTO
+import org.json.JSONObject
 import ru.mesh.expressive.data.repository.AutoCompleteResult
+import ru.mesh.expressive.data.repository.CdzResultException
+import ru.mesh.expressive.data.repository.CdzResultRepository
+import ru.mesh.expressive.data.repository.CdzSolveClient
 import ru.mesh.expressive.data.repository.MeshRepository
 import ru.mesh.expressive.data.repository.MoskvenokException
 import ru.mesh.expressive.data.repository.MoskvenokRepository
@@ -39,6 +44,12 @@ import ru.mesh.expressive.data.repository.MoskvenokUiState
 enum class MainTab {
     DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, WORKBOOK, ATTENDANCE, MEALS, MOSKVENOK, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
 }
+
+data class CdzSolveLaunch(
+    val url: String,
+    val title: String,
+    val nonce: Long,
+)
 
 enum class DashboardDay {
     TODAY, TOMORROW
@@ -134,6 +145,17 @@ class MeshMainViewModel(
 
     private val _moskvenokState = MutableStateFlow(MoskvenokUiState())
     val moskvenokState: StateFlow<MoskvenokUiState> = _moskvenokState.asStateFlow()
+
+    private val cdzResultRepository: CdzResultRepository? by lazy {
+        MeshApplication.appContext?.let { CdzResultRepository(it, sessionManager) }
+    }
+
+    private val _cdzResultState = MutableStateFlow(CdzResultUiState())
+    val cdzResultState: StateFlow<CdzResultUiState> = _cdzResultState.asStateFlow()
+
+    private val _activeCdzSolve = MutableStateFlow<CdzSolveLaunch?>(null)
+    val activeCdzSolve: StateFlow<CdzSolveLaunch?> = _activeCdzSolve.asStateFlow()
+    private var cdzSolveNonce = 0L
 
     private val _cookieSessionLogin = MutableStateFlow(sessionManager.resolveCookieSessionLogin())
     val cookieSessionLogin: StateFlow<Boolean> = _cookieSessionLogin.asStateFlow()
@@ -2812,18 +2834,269 @@ class MeshMainViewModel(
         _eventsFeedPlacement.value = normalized
     }
 
+    private var lastTestRawUrl: String? = null
+    private var lastTestTitle: String = "Тестовое задание"
+    private var lastTestHomeworkEntryId: Long? = null
+    private var lastTestMaterialUuid: String? = null
+    private var lastTestLessonId: Long? = null
+
+    fun openCdzResult(url: String, title: String = "Результат ЦДЗ") {
+        closeLessonDetails()
+        closeHomeworkDetails()
+        if (!CdzResultUrl.isResultUrl(url)) {
+            _cdzResultState.value = CdzResultUiState(
+                visible = true,
+                title = title,
+                error = "Ссылка не является результатом попытки ЦДЗ."
+            )
+            return
+        }
+        val cdzRepo = cdzResultRepository
+        if (cdzRepo == null) {
+            _cdzResultState.value = CdzResultUiState(
+                visible = true,
+                title = title,
+                url = url,
+                error = "Не удалось получить доступ к хранилищу приложения."
+            )
+            return
+        }
+        _cdzResultState.value = CdzResultUiState(
+            visible = true,
+            loading = true,
+            title = title,
+            url = url
+        )
+        viewModelScope.launch {
+            try {
+                val data = cdzRepo.load(url)
+                val current = _cdzResultState.value
+                if (current.visible && current.url == url) {
+                    _cdzResultState.value = current.copy(
+                        loading = false,
+                        info = data.info,
+                        tasks = data.tasks,
+                        error = null
+                    )
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val current = _cdzResultState.value
+                if (current.visible && current.url == url) {
+                    _cdzResultState.value = current.copy(
+                        loading = false,
+                        error = if (error is CdzResultException) {
+                            error.message ?: "Не удалось загрузить результат."
+                        } else {
+                            "Не удалось загрузить результат. Попробуйте позже."
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private var lastResultLaunchArgs: (() -> Unit)? = null
+
+    fun openTestResults(
+        url: String,
+        title: String = "Результат ЦДЗ",
+        homeworkEntryId: Long? = null,
+        materialUuid: String? = null,
+        lessonId: Long? = null
+    ) {
+        lastResultLaunchArgs = {
+            openTestResults(url, title, homeworkEntryId, materialUuid, lessonId)
+        }
+        closeLessonDetails()
+        closeHomeworkDetails()
+        if (CdzResultUrl.isResultUrl(url)) {
+            openCdzResult(url, title)
+            return
+        }
+        val cdzRepo = cdzResultRepository
+        val appContext = MeshApplication.appContext
+        if (cdzRepo == null || appContext == null) {
+            _cdzResultState.value = CdzResultUiState(
+                visible = true,
+                title = title,
+                error = "Не удалось получить доступ к хранилищу приложения."
+            )
+            return
+        }
+        _cdzResultState.value = CdzResultUiState(
+            visible = true,
+            loading = true,
+            title = title
+        )
+        viewModelScope.launch {
+            try {
+                val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid, lessonId)
+                    .ifBlank { url }
+                if (CdzResultUrl.isResultUrl(resolvedUrl)) {
+                    val data = cdzRepo.load(resolvedUrl)
+                    val current = _cdzResultState.value
+                    if (current.visible) {
+                        _cdzResultState.value = current.copy(
+                            loading = false,
+                            url = resolvedUrl,
+                            info = data.info,
+                            tasks = data.tasks,
+                            error = null
+                        )
+                    }
+                    return@launch
+                }
+                val solveClient = CdzSolveClient.create(appContext, sessionManager, resolvedUrl)
+                val challenge = CdzSolveClient.challengeOf(solveClient.pageUrl)
+                    ?: throw CdzResultException("Не удалось определить идентификатор ЦДЗ.")
+                solveClient.ensureSession()
+
+                val historyJson = JSONObject(solveClient.attemptHistory(challenge).toString())
+                val attempts = historyJson.optJSONArray("attempts")
+                var latestCompletedId = 0L
+                var latestAnyId = 0L
+                if (attempts != null) {
+                    for (i in 0 until attempts.length()) {
+                        val obj = attempts.optJSONObject(i) ?: continue
+                        val id = obj.optLong("attempt_id", 0L)
+                        if (id <= 0L) continue
+                        if (id > latestAnyId) latestAnyId = id
+                        val completedAt = obj.optString("complete_attempt").trim()
+                        val status = obj.optString("status").trim().lowercase()
+                        if ((completedAt.isNotBlank() && completedAt != "null") || status == "completed" || status == "checked") {
+                            if (id > latestCompletedId) latestCompletedId = id
+                        }
+                    }
+                }
+                val targetAttemptId = when {
+                    latestCompletedId > 0L -> latestCompletedId
+                    latestAnyId > 0L -> latestAnyId
+                    else -> {
+                        val infoJson = JSONObject(solveClient.challengeInfo(challenge).toString())
+                        infoJson.optString("last_attempt_id").toLongOrNull() ?: 0L
+                    }
+                }
+                if (targetAttemptId <= 0L) {
+                    throw CdzResultException("Завершённая попытка для этого задания ещё не найдена.")
+                }
+                val resultUrl = "${CdzSolveClient.BASE}/exam/challenge/$challenge/attempt/$targetAttemptId"
+                val data = cdzRepo.load(resultUrl)
+                val current = _cdzResultState.value
+                if (current.visible) {
+                    _cdzResultState.value = current.copy(
+                        loading = false,
+                        url = resultUrl,
+                        info = data.info,
+                        tasks = data.tasks,
+                        error = null
+                    )
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val current = _cdzResultState.value
+                if (current.visible) {
+                    _cdzResultState.value = current.copy(
+                        loading = false,
+                        error = error.message?.takeIf { it.isNotBlank() }
+                            ?: "Не удалось загрузить результат ЦДЗ."
+                    )
+                }
+            }
+        }
+    }
+
+    fun retryCdzResult() {
+        val current = _cdzResultState.value
+        val url = current.url
+        if (url != null) {
+            openCdzResult(url, current.title)
+        } else {
+            lastResultLaunchArgs?.invoke()
+        }
+    }
+
+    fun closeCdzResult() {
+        lastResultLaunchArgs = null
+        _cdzResultState.value = CdzResultUiState()
+    }
+
     fun openTestExecution(
         url: String,
         title: String = "Тестовое задание",
         homeworkEntryId: Long? = null,
-        materialUuid: String? = null
+        materialUuid: String? = null,
+        lessonId: Long? = null
     ) {
+        closeLessonDetails()
+        closeHomeworkDetails()
+        if (CdzResultUrl.isResultUrl(url)) {
+            openCdzResult(url, title)
+            return
+        }
         isGamificationWorkWebView = false
+        lastTestRawUrl = url
+        lastTestTitle = title
+        lastTestHomeworkEntryId = homeworkEntryId
+        lastTestMaterialUuid = materialUuid
+        lastTestLessonId = lessonId
+        viewModelScope.launch {
+            val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid, lessonId)
+            cdzSolveNonce += 1
+            _activeCdzSolve.value = CdzSolveLaunch(
+                url = resolvedUrl.ifBlank { url },
+                title = title,
+                nonce = cdzSolveNonce
+            )
+        }
+    }
+
+    fun openTestInAppBrowser(
+        url: String,
+        title: String = "Тестовое задание",
+        homeworkEntryId: Long? = null,
+        materialUuid: String? = null,
+        lessonId: Long? = null
+    ) {
+        if (url.isBlank()) return
+        closeLessonDetails()
+        closeHomeworkDetails()
+        if (CdzResultUrl.isResultUrl(url)) {
+            openCdzResult(url, title)
+            return
+        }
+        isGamificationWorkWebView = false
+        lastTestRawUrl = url
+        lastTestTitle = title
+        lastTestHomeworkEntryId = homeworkEntryId
+        lastTestMaterialUuid = materialUuid
+        lastTestLessonId = lessonId
         _activeTestExecutionTitle.value = title
         viewModelScope.launch {
-            val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid)
+            val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid, lessonId)
             _activeTestExecutionUrl.value = resolvedUrl
         }
+    }
+
+    fun closeCdzSolve() {
+        _activeCdzSolve.value = null
+    }
+
+    fun refreshTestExecution(): Boolean {
+        val rawUrl = lastTestRawUrl ?: return false
+        if (isGamificationWorkWebView) return false
+        viewModelScope.launch {
+            val resolvedUrl = repository.resolveTestLaunchUrl(
+                rawUrl = rawUrl,
+                homeworkEntryId = lastTestHomeworkEntryId,
+                materialUuid = lastTestMaterialUuid,
+                lessonId = lastTestLessonId
+            )
+            _activeTestExecutionUrl.value = resolvedUrl
+        }
+        return true
     }
 
     fun startGamificationWork(work: WorkItem, onError: (String) -> Unit) {

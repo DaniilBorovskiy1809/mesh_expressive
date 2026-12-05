@@ -158,14 +158,15 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Сегментированная группа: описание задания + даты (M3 Expressive: зазор 2.dp, 20.dp / 6.dp)
+                // Сегментированная группа: описание задания + компактные даты
                 val assignedRaw = hw.assignedDate.ifBlank { hw.date }
                 val assignedFormatted = DateUtils.formatRelativeDateTime(assignedRaw)
                 val targetText = if (hw.targetDate.isNotBlank()) hw.targetDate else hw.rawTargetDate
                 val dueText = if (hw.dueDate.isNotBlank()) hw.dueDate else hw.rawDueDate
-                val hasDateInfo = targetText.isNotBlank() || (dueText.isNotBlank() && dueText != targetText) || assignedFormatted.isNotBlank()
+                val showSeparateDue = dueText.isNotBlank() && dueText != targetText
+                val hasDateInfo = targetText.isNotBlank() || showSeparateDue || assignedFormatted.isNotBlank()
                 val segCount = if (hasDateInfo) 2 else 1
 
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -174,7 +175,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                         shape = expressiveSheetSegmentShape(0, segCount),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
@@ -182,10 +183,10 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 Icon(
                                     Icons.Rounded.EditNote,
                                     contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(18.dp),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "Задание",
                                     style = MaterialTheme.typography.labelLarge,
@@ -207,18 +208,18 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                             clipboardManager.setText(AnnotatedString(cleanDescription))
                                             Toast.makeText(context, "Задание скопировано", Toast.LENGTH_SHORT).show()
                                         },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(28.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.ContentCopy,
                                             contentDescription = "Копировать задание",
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(16.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             SelectionContainer {
                                 LinkifiedText(
                                     text = hw.description
@@ -228,7 +229,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                         .distinct()
                                         .joinToString("\n")
                                         .ifBlank { "Описание задания отсутствует" },
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -242,62 +243,53 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (targetText.isNotBlank()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Rounded.School,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Задано на урок: $targetText",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (targetText.isNotBlank() || showSeparateDue) {
+                                    val scheduleLine = buildString {
+                                        if (targetText.isNotBlank()) append("На урок: $targetText")
+                                        if (showSeparateDue) {
+                                            if (isNotEmpty()) append("  •  ")
+                                            append("До: $dueText")
+                                        }
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Rounded.School,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = scheduleLine,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
 
-                        if (dueText.isNotBlank()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Rounded.Timer,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.tertiary
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Срок сдачи (истекает): $dueText",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                                if (assignedFormatted.isNotBlank()) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Rounded.AccessTime,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Выдано: $assignedFormatted",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                         }
-
-                        if (assignedFormatted.isNotBlank()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Rounded.AccessTime,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Выдано учителем: $assignedFormatted",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Normal,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        }
-                    }
                     }
                 }
 
@@ -334,16 +326,32 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             normalizedTestMaterials.forEachIndexed { idx, testMat ->
+                                val resolvedEntryId = testMat.homeworkEntryId
+                                    ?: hw.homeworkEntryId
+                                    ?: hw.homeworkEntryStudentId
+                                    ?: hw.id.toLongOrNull()
+                                val resolvedMaterialUuid = testMat.materialUuid
+                                    ?: hw.materialRefs?.getOrNull(idx)?.uuid
+                                    ?: hw.materialRefs?.firstOrNull()?.uuid
+                                val testTitle = "${hw.subject}: ${testMat.title}"
                                 DigitalTestMaterialRow(
                                     testMat = testMat,
                                     onOpen = { url ->
                                         viewModel.openTestExecution(
                                             url = url,
-                                            title = "${hw.subject}: ${testMat.title}",
-                                            homeworkEntryId = testMat.homeworkEntryId ?: hw.homeworkEntryStudentId ?: hw.id.toLongOrNull(),
-                                            materialUuid = testMat.materialUuid
-                                                ?: hw.materialRefs?.getOrNull(idx)?.uuid
-                                                ?: hw.materialRefs?.firstOrNull()?.uuid
+                                            title = testTitle,
+                                            homeworkEntryId = resolvedEntryId,
+                                            materialUuid = resolvedMaterialUuid,
+                                            lessonId = hw.lessonId
+                                        )
+                                    },
+                                    onOpenResults = { url ->
+                                        viewModel.openTestResults(
+                                            url = url,
+                                            title = testTitle,
+                                            homeworkEntryId = resolvedEntryId,
+                                            materialUuid = resolvedMaterialUuid,
+                                            lessonId = hw.lessonId
                                         )
                                     }
                                 )
@@ -397,8 +405,9 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                                 viewModel.openTestExecution(
                                                     url = directUrl,
                                                     title = "${hw.subject}: Тест",
-                                                    homeworkEntryId = hw.homeworkEntryStudentId ?: hw.id.toLongOrNull(),
-                                                    materialUuid = hw.materialRefs?.firstOrNull()?.uuid
+                                                    homeworkEntryId = hw.homeworkEntryId ?: hw.homeworkEntryStudentId ?: hw.id.toLongOrNull(),
+                                                    materialUuid = hw.materialRefs?.firstOrNull()?.uuid,
+                                                    lessonId = hw.lessonId
                                                 )
                                             },
                                             shape = PillShape

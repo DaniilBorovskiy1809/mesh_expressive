@@ -128,9 +128,11 @@ fun HomeworkItem.matchesToday(): Boolean {
 }
 
 fun HomeworkItem.matchesNextSchoolDay(info: NextSchoolDayInfo): Boolean {
-    return (rawTargetDate.isNotBlank() && (rawTargetDate == info.targetIso || rawTargetDate == info.tomorrowIso)) ||
+    val tIso = rawTargetDate.substringBefore("T").trim()
+    val dIso = rawDueDate.substringBefore("T").trim()
+    return (tIso.isNotBlank() && (tIso == info.targetIso || tIso == info.tomorrowIso)) ||
         targetDate == "Завтра" || targetDate.equals(info.targetReadable, ignoreCase = true) ||
-        (rawDueDate.isNotBlank() && (rawDueDate == info.targetIso || rawDueDate == info.tomorrowIso)) ||
+        (dIso.isNotBlank() && (dIso == info.targetIso || dIso == info.tomorrowIso)) ||
         dueDate == "Завтра" || dueDate.equals(info.targetReadable, ignoreCase = true) ||
         dueDate.equals(info.tomorrowFormatted, ignoreCase = true)
 }

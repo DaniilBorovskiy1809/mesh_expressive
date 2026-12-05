@@ -177,9 +177,13 @@ internal fun mergeHomeworkLists(
     val entryIdToKey = mutableMapOf<Long, String>()
     val lessonSubjectToKey = mutableMapOf<Pair<Long, String>, String>()
     val subjectDateDescs = mutableMapOf<Pair<String, String>, MutableSet<String>>()
+    val primaryBySubjectDate = mutableMapOf<Pair<String, String>, MutableList<String>>()
 
     fun normalizeHwText(text: String): String =
         text.trim().replace(Regex("\\s+"), " ").lowercase()
+
+    fun normalizeIsoDate(raw: String): String =
+        raw.substringBefore("T").substringBefore(" ").trim()
 
     fun isCombinedDuplicate(item: HomeworkItem, subjectKey: Pair<String, String>): Boolean {
         val existingDescs = subjectDateDescs[subjectKey] ?: return false
@@ -208,13 +212,35 @@ internal fun mergeHomeworkLists(
         return false
     }
 
-    (primaryHwList + extraHwList).forEach { item ->
-        val dateKey = item.rawTargetDate.ifBlank { item.rawDueDate }.trim()
+    fun upsertItem(item: HomeworkItem, isPrimary: Boolean) {
+        val dateKey = normalizeIsoDate(item.rawTargetDate.ifBlank { item.rawDueDate })
         val subjectNorm = item.subject.trim().lowercase()
         val subjectDateKey = subjectNorm to dateKey
         val entryId = item.homeworkEntryStudentId?.takeIf { it > 0L }
         val lessonKey = item.lessonId?.takeIf { it > 0L }?.let { it to subjectNorm }
-        val fallbackKey = "${item.subject}_${item.description.trim()}_$dateKey"
+        val fallbackKey = "${subjectNorm}_${normalizeHwText(item.description)}_$dateKey"
+
+        // Если элемент из вторичного источника (eventcalendar) без entryId, но primaryHwList
+        // уже содержит ДЗ по этому предмету на эту дату, не создаём дубль при изменении текста ДЗ.
+        if (!isPrimary && entryId == null) {
+            val primaryKeys = primaryBySubjectDate[subjectDateKey]
+            if (!primaryKeys.isNullOrEmpty()) {
+                if (primaryKeys.size == 1) {
+                    val pk = primaryKeys.first()
+                    val existing = merged[pk]
+                    if (existing != null) {
+                        merged[pk] = existing.copy(
+                            lessonId = existing.lessonId ?: item.lessonId,
+                            hasDigitalTest = existing.hasDigitalTest || item.hasDigitalTest,
+                            digitalTestUrl = existing.digitalTestUrl ?: item.digitalTestUrl,
+                            materialsCount = maxOf(existing.materialsCount, item.materialsCount),
+                            materialRefs = existing.materialRefs?.takeIf { it.isNotEmpty() } ?: item.materialRefs
+                        )
+                    }
+                }
+                return
+            }
+        }
 
         val existingKey = (entryId?.let { entryIdToKey[it] })
             ?: (if (entryId == null) lessonKey?.let { lessonSubjectToKey[it] } else null)
@@ -223,11 +249,14 @@ internal fun mergeHomeworkLists(
         val existing = merged[existingKey]
         if (existing == null) {
             if (entryId == null && isCombinedDuplicate(item, subjectDateKey)) {
-                return@forEach
+                return
             }
             merged[existingKey] = item
             if (entryId != null) entryIdToKey[entryId] = existingKey
             if (lessonKey != null) lessonSubjectToKey.putIfAbsent(lessonKey, existingKey)
+            if (isPrimary && dateKey.isNotBlank()) {
+                primaryBySubjectDate.getOrPut(subjectDateKey) { mutableListOf() }.add(existingKey)
+            }
             val normDesc = normalizeHwText(item.description)
             if (normDesc.isNotBlank()) {
                 subjectDateDescs.getOrPut(subjectDateKey) { mutableSetOf() }.add(normDesc)
@@ -236,6 +265,7 @@ internal fun mergeHomeworkLists(
             merged[existingKey] = existing.copy(
                 lessonId = existing.lessonId ?: item.lessonId,
                 homeworkEntryStudentId = existing.homeworkEntryStudentId ?: item.homeworkEntryStudentId,
+                homeworkEntryId = existing.homeworkEntryId ?: item.homeworkEntryId,
                 isDone = existing.isDone || item.isDone,
                 hasDigitalTest = existing.hasDigitalTest || item.hasDigitalTest,
                 digitalTestUrl = existing.digitalTestUrl ?: item.digitalTestUrl,
@@ -245,6 +275,9 @@ internal fun mergeHomeworkLists(
             if (entryId != null) entryIdToKey[entryId] = existingKey
         }
     }
+
+    primaryHwList.forEach { upsertItem(it, isPrimary = true) }
+    extraHwList.forEach { upsertItem(it, isPrimary = false) }
     return merged.values.toList()
 }
 
@@ -2849,9 +2882,13 @@ class MeshRepository(val sessionManager: SessionManager) {
                     val payload = hwResp.body()!!.payload.orEmpty()
                     payload.mapIndexed { idx, item ->
                         val dateAssigned = item.dateAssignedOn ?: ""
-                        val dueDate = item.date ?: ""
+                        val dueDate = (item.date ?: "").substringBefore("T").trim()
                         val lessonDateTime = item.lessonDateTime ?: ""
-                        val rawTargetDate = if (lessonDateTime.length >= 10) lessonDateTime.take(10) else dueDate
+                        val rawTargetDate = if (lessonDateTime.length >= 10) {
+                            lessonDateTime.take(10)
+                        } else {
+                            dueDate
+                        }
                         val formattedDueDate = formatApiDateToReadable(dueDate, todayStr, tomorrowStr)
                         val formattedTargetDate = formatApiDateToReadable(rawTargetDate, todayStr, tomorrowStr)
                         val (parsedHasDigitalTest, parsedMaterialRefs, parsedMatUuidsCount) =
@@ -5578,7 +5615,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 matResp.body()?.additionalMaterials.orEmpty().forEach { wrapper ->
                     val isHomeworkGroup = !wrapper.purpose.equals("for_lesson", ignoreCase = true)
                     wrapper.materialGroups.orEmpty().forEach { group ->
-                        val hwEntryId = group.homeworkEntryStudentId ?: homework.homeworkEntryStudentId
+                        val hwEntryId = homework.homeworkEntryId ?: group.homeworkEntryStudentId ?: homework.homeworkEntryStudentId
                         val mode = group.selectedMode.orEmpty()
                         group.materials.orEmpty().forEach { dMat ->
                             val type = dMat.type.orEmpty().lowercase()
@@ -5679,7 +5716,7 @@ class MeshRepository(val sessionManager: SessionManager) {
 
         if (testMaterials.isEmpty() && fileMaterials.isEmpty()) {
             refs.filter { it.selectedMode.equals("execute", ignoreCase = true) }.forEach { ref ->
-                val hwEntryId = ref.homeworkEntryStudentId ?: homework.homeworkEntryStudentId
+                val hwEntryId = homework.homeworkEntryId ?: ref.homeworkEntryStudentId ?: homework.homeworkEntryStudentId
                 val partnerLaunchUrl = if (hwEntryId != null && ref.uuid.isNotBlank()) {
                     fetchHomeworkLaunchUrl(
                         materialUuid = ref.uuid,
@@ -5707,7 +5744,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                             isFile = false,
                             isDone = lrsStatus?.isDone == true,
                             needsReview = lrsStatus?.needsReview == true,
-                            resultScoreText = lrsStatus?.scoreText
+                            resultScoreText = lrsStatus?.scoreText,
+                            materialUuid = ref.uuid,
+                            homeworkEntryId = hwEntryId
                         )
                     )
                 }
@@ -5929,7 +5968,8 @@ class MeshRepository(val sessionManager: SessionManager) {
     suspend fun resolveTestLaunchUrl(
         rawUrl: String,
         homeworkEntryId: Long? = null,
-        materialUuid: String? = null
+        materialUuid: String? = null,
+        lessonId: Long? = null
     ): String = withContext(Dispatchers.IO) {
         if (RegionRegistry.currentRegion.isGosuslugiProvider && rawUrl.startsWith("http")) {
             val mdmId = sessionManager.epguMdmId?.takeIf { it.isNotBlank() }
@@ -5965,9 +6005,9 @@ class MeshRepository(val sessionManager: SessionManager) {
 
             val decodedUrl = runCatching { java.net.URLDecoder.decode(rawUrl, "UTF-8") }.getOrDefault(rawUrl)
             if (!decodedUrl.contains("gosuslugi.ru")) {
-                val resolvedEntryId = homeworkEntryId?.takeIf { it > 0L }
+                var resolvedEntryId = homeworkEntryId?.takeIf { it > 0L }
                     ?: Regex("""homework_entry_id=(\d+)""").find(decodedUrl)?.groupValues?.getOrNull(1)?.toLongOrNull()
-                val resolvedMaterialUuid = materialUuid?.takeIf { it.isNotBlank() }
+                var resolvedMaterialUuid = materialUuid?.takeIf { it.isNotBlank() }
                     ?: Regex("""/cms/materials/([0-9a-fA-F-]{8,})""").find(decodedUrl)?.groupValues?.getOrNull(1)
                     ?: Regex("""(?:material_id|materialId|uuid)=([0-9a-fA-F-]{8,})""").find(decodedUrl)?.groupValues?.getOrNull(1)
                 if (resolvedEntryId != null && resolvedEntryId > 0L && !resolvedMaterialUuid.isNullOrBlank() && token.isNotBlank() && pid > 0L) {
@@ -5980,6 +6020,34 @@ class MeshRepository(val sessionManager: SessionManager) {
                     )
                     if (!freshUrl.isNullOrBlank()) {
                         return@withContext freshUrl
+                    }
+                }
+                // Если передан homework_entry_student_id вместо homework_entry_id или launch вернул null —
+                // подтягиваем настоящий homework_entry_id из lesson_schedule_items/{lessonId}
+                if (lessonId != null && lessonId > 0L && token.isNotBlank() && pid > 0L) {
+                    val lessonDetails = runCatching { fetchLessonDetails(lessonId) }.getOrNull()
+                    val matchedMat = lessonDetails?.testMaterials?.firstOrNull { mat ->
+                        resolvedMaterialUuid != null && mat.materialUuid.equals(resolvedMaterialUuid, ignoreCase = true)
+                    } ?: lessonDetails?.testMaterials?.firstOrNull { it.homeworkEntryId != null }
+                    val realEntryId = matchedMat?.homeworkEntryId?.takeIf { it > 0L }
+                    val realUuid = matchedMat?.materialUuid?.takeIf { it.isNotBlank() } ?: resolvedMaterialUuid
+                    if (realEntryId != null && !realUuid.isNullOrBlank() && realEntryId != resolvedEntryId) {
+                        val freshFromLesson = fetchHomeworkLaunchUrl(
+                            materialUuid = realUuid,
+                            homeworkEntryId = realEntryId,
+                            bearerToken = "Bearer $token",
+                            profileId = pid,
+                            bypassCache = true
+                        )
+                        if (!freshFromLesson.isNullOrBlank()) {
+                            return@withContext freshFromLesson
+                        }
+                    }
+                    val alreadyFreshFromLesson = matchedMat?.url?.takeIf { u ->
+                        u.contains("context=") || u.contains("registration=")
+                    }
+                    if (!alreadyFreshFromLesson.isNullOrBlank()) {
+                        return@withContext alreadyFreshFromLesson
                     }
                 }
             }

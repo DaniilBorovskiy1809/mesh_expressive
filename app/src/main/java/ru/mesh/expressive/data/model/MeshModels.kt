@@ -566,6 +566,7 @@ data class HomeworkMaterialRef(
 data class HomeworkItem(
     val id: String = "",
     val homeworkEntryStudentId: Long? = null,
+    val homeworkEntryId: Long? = null,
     val lessonId: Long? = null,
     val subject: String = "",
     val subjectId: Long = 0L,

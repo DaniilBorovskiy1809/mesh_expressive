@@ -146,7 +146,11 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                             }) {
                                 AiCopyTasksIcon()
                             }
-                            ExpressiveIconButton(tooltipText = "Обновить", onClick = { webViewRef?.reload() }) {
+                            ExpressiveIconButton(tooltipText = "Обновить", onClick = {
+                                if (!viewModel.refreshTestExecution()) {
+                                    webViewRef?.reload()
+                                }
+                            }) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = "Обновить")
                             }
                             ExpressiveIconButton(tooltipText = "В браузере", onClick = {
@@ -607,12 +611,12 @@ fun AiCopyTasksIconPreview() {
     }
 }
 
-private data class PreparedCdzImage(
+internal data class PreparedCdzImage(
     val uri: Uri,
     val fileName: String
 )
 
-private data class PendingCdzExportData(
+internal data class PendingCdzExportData(
     val formattedText: String,
     val taskCount: Int,
     val preparedImages: List<PreparedCdzImage>,
@@ -710,7 +714,7 @@ private suspend fun handleCdzExtractedPayload(
     }
 }
 
-private suspend fun copyCdzImagesAndTextToClipboard(
+internal suspend fun copyCdzImagesAndTextToClipboard(
     context: Context,
     exportData: PendingCdzExportData
 ) {
@@ -740,7 +744,7 @@ private suspend fun copyCdzImagesAndTextToClipboard(
     }
 }
 
-private fun saveCdzImagesToGallery(
+internal fun saveCdzImagesToGallery(
     context: Context,
     images: List<PreparedCdzImage>
 ): Int {
@@ -781,7 +785,7 @@ private fun saveCdzImagesToGallery(
 }
 
 @Composable
-private fun CdzImageDestinationSheet(
+internal fun CdzImageDestinationSheet(
     imagesCount: Int,
     taskCount: Int,
     onDismiss: () -> Unit,
@@ -1034,12 +1038,12 @@ fun CdzImageDestinationSheetDarkPreview() {
     }
 }
 
-private data class PreparedCdzImagesResult(
+internal data class PreparedCdzImagesResult(
     val prepared: List<PreparedCdzImage>,
     val failedLinks: List<Pair<String, String>>
 )
 
-private fun prepareCdzImagesForClipboard(
+internal fun prepareCdzImagesForClipboard(
     context: Context,
     imagesArray: JSONArray,
     refererUrl: String

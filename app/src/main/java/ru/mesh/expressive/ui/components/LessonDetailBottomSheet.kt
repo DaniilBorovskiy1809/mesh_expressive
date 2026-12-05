@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -796,12 +797,21 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             normalizedLessonTests.forEach { testMat ->
+                                val testTitle = "${lesson.subject}: ${testMat.title}"
                                 DigitalTestMaterialRow(
                                     testMat = testMat,
                                     onOpen = { url ->
                                         viewModel.openTestExecution(
                                             url = url,
-                                            title = "${lesson.subject}: ${testMat.title}",
+                                            title = testTitle,
+                                            homeworkEntryId = testMat.homeworkEntryId,
+                                            materialUuid = testMat.materialUuid
+                                        )
+                                    },
+                                    onOpenResults = { url ->
+                                        viewModel.openTestResults(
+                                            url = url,
+                                            title = testTitle,
                                             homeworkEntryId = testMat.homeworkEntryId,
                                             materialUuid = testMat.materialUuid
                                         )
@@ -1850,87 +1860,214 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DigitalTestMaterialRow(
     testMat: ru.mesh.expressive.data.model.LessonMaterialItem,
-    onOpen: (String) -> Unit
+    onOpen: (String) -> Unit,
+    onOpenResults: ((String) -> Unit)? = null
 ) {
     val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val hasCompletionStatus = testMat.isDone || testMat.needsReview
-    Row(
+    val targetUrl = testMat.url?.takeIf { it.isNotBlank() }
+    val openResultsAction: (String) -> Unit = onOpenResults ?: onOpen
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .padding(vertical = 6.dp)
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+        Text(
+            text = testMat.title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Text(
-                text = testMat.title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
+                text = testMat.typeName,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterVertically)
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = testMat.typeName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (testMat.isDone) {
-                    val statusLabel = if (!testMat.resultScoreText.isNullOrBlank()) {
-                        "Выполнено • ${testMat.resultScoreText}"
-                    } else {
-                        "Выполнено"
-                    }
-                    Surface(
-                        shape = PillShape,
-                        color = if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
+            if (testMat.isDone) {
+                val greenBg = if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
+                val greenFg = if (isDark) ScoreGreenDark else ScoreGreenLight
+                val statusLabel = if (!testMat.resultScoreText.isNullOrBlank()) {
+                    "Выполнено • ${testMat.resultScoreText}"
+                } else {
+                    "Выполнено"
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = greenBg,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .then(
+                            if (targetUrl != null) Modifier.clickable { openResultsAction(targetUrl) }
+                            else Modifier
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = greenFg,
+                            modifier = Modifier.size(13.dp)
+                        )
                         Text(
                             text = statusLabel,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (isDark) ScoreGreenDark else ScoreGreenLight
+                            color = greenFg,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
-                } else if (testMat.needsReview) {
-                    Surface(
-                        shape = PillShape,
-                        color = if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight
+                }
+            } else if (testMat.needsReview) {
+                val orangeBg = if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight
+                val orangeFg = if (isDark) ScoreOrangeDark else ScoreOrangeLight
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = orangeBg,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .then(
+                            if (targetUrl != null) Modifier.clickable { openResultsAction(targetUrl) }
+                            else Modifier
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        Icon(
+                            imageVector = Icons.Rounded.HourglassTop,
+                            contentDescription = null,
+                            tint = orangeFg,
+                            modifier = Modifier.size(13.dp)
+                        )
                         Text(
                             text = "На проверке",
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (isDark) ScoreOrangeDark else ScoreOrangeLight
+                            color = orangeFg,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
             }
         }
-        if (!testMat.url.isNullOrBlank()) {
+
+        if (targetUrl != null) {
+            Spacer(modifier = Modifier.height(10.dp))
             if (hasCompletionStatus) {
-                FilledTonalButton(
-                    onClick = { onOpen(testMat.url) },
-                    shape = PillShape,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                // M3 Expressive Connected Button Group (outer corners 12dp, inner joint 4dp, gap 2dp)
+                val leftShape = RoundedCornerShape(
+                    topStart = 12.dp,
+                    bottomStart = 12.dp,
+                    topEnd = 4.dp,
+                    bottomEnd = 4.dp
+                )
+                val rightShape = RoundedCornerShape(
+                    topStart = 4.dp,
+                    bottomStart = 4.dp,
+                    topEnd = 12.dp,
+                    bottomEnd = 12.dp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Text("Открыть", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    FilledTonalButton(
+                        onClick = { openResultsAction(targetUrl) },
+                        shape = leftShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Assessment,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Результаты",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = { onOpen(targetUrl) },
+                        shape = rightShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Новая попытка",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             } else {
+                // M3 Expressive Square Button (12dp) с новой строчки
                 Button(
-                    onClick = { onOpen(testMat.url) },
-                    shape = PillShape,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                    onClick = { onOpen(targetUrl) },
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
                 ) {
-                    Text("Выполнить", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Выполнить",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
@@ -1941,14 +2078,14 @@ fun DigitalTestMaterialRow(
 @Composable
 private fun DigitalTestMaterialRowDarkPreview() {
     MeshExpressiveTheme(dynamicColor = false, darkTheme = true) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             DigitalTestMaterialRow(
                 testMat = ru.mesh.expressive.data.model.LessonMaterialItem(
                     title = "ДЗ 46. Дробно-рациональные уравнения",
-                    typeName = "Тест",
+                    typeName = "Кратковременный тест",
                     url = "https://school.mos.ru",
                     isDone = true,
-                    resultScoreText = "4/4"
+                    resultScoreText = "10 из 10"
                 ),
                 onOpen = {}
             )
