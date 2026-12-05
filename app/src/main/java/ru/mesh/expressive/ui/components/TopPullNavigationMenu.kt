@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,8 +22,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -183,6 +186,11 @@ fun Modifier.pullDownTopMenuFromHeader(
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val startPos = down.position
+            val heightAtStart = state.currentHeightPx
+            var lastLocalY = startPos.y
+            var lastHeight = heightAtStart
+            var accumulatedDx = 0f
+            var accumulatedDy = 0f
             var startedDrag = false
             var lastEventTime = down.uptimeMillis
             val velocityTracker = VelocityTracker()
@@ -199,31 +207,46 @@ fun Modifier.pullDownTopMenuFromHeader(
                     break
                 }
 
-                val dx = change.position.x - startPos.x
-                val dy = change.position.y - startPos.y
+                val curHeight = state.currentHeightPx
+                val stepDy = (change.position.y - lastLocalY) + (curHeight - lastHeight)
+                lastLocalY = change.position.y
+                lastHeight = curHeight
+                accumulatedDy += stepDy
+                accumulatedDx = change.position.x - startPos.x
 
                 if (!startedDrag) {
-                    if (abs(dx) > touchSlop && abs(dx) > abs(dy)) {
+                    if (abs(accumulatedDx) > touchSlop && abs(accumulatedDx) > abs(accumulatedDy)) {
                         break
                     }
-                    if (dy > touchSlop) {
+                    val canDragUp = heightAtStart > 1f && accumulatedDy < -touchSlop
+                    val canDragDown = accumulatedDy > touchSlop
+                    if (canDragDown || canDragUp) {
                         startedDrag = true
                         state.isDragging = true
                         state.crossedThresholdHaptic = false
                         change.consume()
                         velocityTracker.resetTracking()
-                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        velocityTracker.addPosition(
+                            change.uptimeMillis,
+                            Offset(change.position.x, startPos.y + accumulatedDy)
+                        )
                         lastEventTime = change.uptimeMillis
                     }
                 } else {
                     change.consume()
                     if (change.uptimeMillis > lastEventTime) {
-                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        velocityTracker.addPosition(
+                            change.uptimeMillis,
+                            Offset(change.position.x, startPos.y + accumulatedDy)
+                        )
                         lastEventTime = change.uptimeMillis
                     }
-                    val effectiveDy = (dy - touchSlop).coerceAtLeast(0f)
-                    val ramp = (effectiveDy / rampDistancePx.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                    val rawHeight = effectiveDy + ramp * startPos.y.coerceAtLeast(0f)
+                    val deltaAfterSlop = if (accumulatedDy >= 0f) {
+                        (accumulatedDy - touchSlop).coerceAtLeast(0f)
+                    } else {
+                        (accumulatedDy + touchSlop).coerceAtMost(0f)
+                    }
+                    val rawHeight = (heightAtStart + deltaAfterSlop).coerceAtLeast(0f)
                     val targetHeight = state.applyRubberBandHeight(rawHeight, maxOverscrollPx)
                     coroutineScope.launch {
                         state.heightAnim.snapTo(targetHeight)
@@ -240,6 +263,27 @@ fun Modifier.pullDownTopMenuFromHeader(
 }
 
 @Composable
+fun TopPullMenuScrim(
+    state: TopPullMenuState,
+    modifier: Modifier = Modifier
+) {
+    if (!state.isVisible) return
+    val coroutineScope = rememberCoroutineScope()
+    val progress = state.progress.coerceIn(0f, 1f)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.48f * progress))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
+                coroutineScope.launch { state.close() }
+            }
+    )
+}
+
+@Composable
 fun TopPullNavigationMenu(
     state: TopPullMenuState,
     profile: StudentProfile,
@@ -249,7 +293,8 @@ fun TopPullNavigationMenu(
     onSelectTab: (MainTab) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenMenuConfig: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showScrim: Boolean = false
 ) {
     if (!state.isVisible) return
 
@@ -304,21 +349,23 @@ fun TopPullNavigationMenu(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val maxAllowedHeightDp = maxHeight * 0.86f
+        val maxAllowedHeightDp = (maxHeight - 130.dp).coerceAtLeast(240.dp).coerceAtMost(maxHeight * 0.78f)
         val progress = state.progress
 
-        // Тёмный scrim под верхним меню
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = (0.48f * progress.coerceIn(0f, 1f))))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) {
-                    coroutineScope.launch { state.close() }
-                }
-        )
+        if (showScrim) {
+            // Тёмный scrim под верхним меню
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = (0.48f * progress.coerceIn(0f, 1f))))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        coroutineScope.launch { state.close() }
+                    }
+            )
+        }
 
         val panelShape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
         // Строго непрозрачная поверхность (copy(alpha = 1f)) вне зависимости от настроек прозрачности
@@ -337,13 +384,14 @@ fun TopPullNavigationMenu(
             val contentRevealAlpha = (progress / 0.14f).coerceIn(0f, 1f)
             val scrollBottomModifier = Modifier.nestedScroll(panelNestedScroll)
 
-            // Кастомный Layout раскрывает панель физически за пальцем без сжатия внутренних элементов:
-            // контент измеряется целиком в естественном размере и плавно спускается за нижней гранью.
-            Layout(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer { alpha = contentRevealAlpha },
-                content = {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                // Кастомный Layout раскрывает панель физически за пальцем без сжатия внутренних элементов:
+                // контент измеряется целиком в естественном размере и плавно спускается за нижней гранью.
+                Layout(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = contentRevealAlpha },
+                    content = {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -486,6 +534,14 @@ fun TopPullNavigationMenu(
                     }
                     placeable.placeRelative(0, finalY)
                 }
+            }
+                // Защитная непрозрачная шапка под статус-бар, чтобы контент при вытягивании не залезал на часы
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsTopHeight(WindowInsets.statusBars)
+                        .background(opaqueContainerColor)
+                )
             }
         }
     }

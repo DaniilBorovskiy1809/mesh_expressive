@@ -296,7 +296,10 @@ fun rememberBlurredWallpaperState(
 
 private val backdropBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
-fun Modifier.cardBackdropBlur(shape: Shape): Modifier = composed {
+fun Modifier.cardBackdropBlur(
+    shape: Shape,
+    extraOffsetY: () -> Float = { 0f }
+): Modifier = composed {
     val state = LocalBlurredWallpaper.current
     val bmp = state.androidBitmap ?: return@composed this
     var posInRoot by remember { mutableStateOf(Offset.Zero) }
@@ -311,7 +314,7 @@ fun Modifier.cardBackdropBlur(shape: Shape): Modifier = composed {
             try {
                 val scaleX = state.screenWidthPx.toFloat() / bmp.width.toFloat().coerceAtLeast(1f)
                 val scaleY = state.screenHeightPx.toFloat() / bmp.height.toFloat().coerceAtLeast(1f)
-                native.translate(-posInRoot.x, -posInRoot.y)
+                native.translate(-posInRoot.x, -(posInRoot.y + extraOffsetY()))
                 native.scale(scaleX, scaleY)
                 native.drawBitmap(bmp, 0f, 0f, backdropBitmapPaint)
             } finally {

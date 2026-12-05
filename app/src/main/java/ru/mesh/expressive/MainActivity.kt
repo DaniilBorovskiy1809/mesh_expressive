@@ -34,6 +34,7 @@ import ru.mesh.expressive.ui.components.liveDockBackdropBlur
 import ru.mesh.expressive.ui.components.pullDownTopMenuFromHeader
 import ru.mesh.expressive.ui.components.NavMenuEntry
 import ru.mesh.expressive.ui.components.NavMenuSection
+import ru.mesh.expressive.ui.components.TopPullMenuScrim
 import ru.mesh.expressive.ui.components.TopPullNavigationMenu
 import ru.mesh.expressive.ui.components.rememberTopPullMenuState
 import androidx.compose.runtime.*
@@ -965,14 +966,29 @@ fun MeshMainApp(
                 if (currentTab != MainTab.AUTH) {
                     val headerRampPx = with(density) { 44.dp.toPx() }
                     val headerOverscrollPx = with(density) { 48.dp.toPx() }
-                    val topBarShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
+                    val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat().coerceAtLeast(1f)
+                    val menuHeightPx = if (isTopMenu) topMenuState.currentHeightPx else 0f
+                    val collapseFraction = (menuHeightPx / statusBarTopPx).coerceIn(0f, 1f)
+                    val headerTopInsetDp = with(density) { (statusBarTopPx * (1f - collapseFraction)).toDp() }
+                    val headerGapPx = with(density) { 6.dp.toPx() } * collapseFraction
+                    val headerTopCornerDp = 24.dp * collapseFraction
+                    val topBarShape = RoundedCornerShape(
+                        topStart = headerTopCornerDp,
+                        topEnd = headerTopCornerDp,
+                        bottomStart = 24.dp,
+                        bottomEnd = 24.dp
+                    )
+                    val headerTranslationY = menuHeightPx + headerGapPx
                     Surface(
                         shape = topBarShape,
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shadowElevation = 3.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .cardBackdropBlur(topBarShape)
+                            .graphicsLayer {
+                                translationY = headerTranslationY
+                            }
+                            .cardBackdropBlur(topBarShape) { headerTranslationY }
                             .pullDownTopMenuFromHeader(
                                 enabled = isTopMenu && !isDashboardEditMode && !hasModalScreen,
                                 state = topMenuState,
@@ -982,7 +998,11 @@ fun MeshMainApp(
                                 maxOverscrollPx = headerOverscrollPx
                             )
                     ) {
-                        Box(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = headerTopInsetDp)
+                        ) {
                             if (isSnowEnabled && (snowMode == ru.mesh.expressive.ui.components.SnowMode.HEADER || !snowOverCards)) {
                                 ru.mesh.expressive.ui.components.SnowfallOverlay(
                                     mode = snowMode,
@@ -996,6 +1016,7 @@ fun MeshMainApp(
                             }
                             val headerIconTint = MaterialTheme.colorScheme.onSurface
                         CenterAlignedTopAppBar(
+                            windowInsets = WindowInsets(0, 0, 0, 0),
                             title = {
                                 Text(
                                     text = when (currentTab) {
@@ -1460,6 +1481,9 @@ fun MeshMainApp(
                 alphaMultiplier = 0.45f,
                 modifier = Modifier.fillMaxSize()
             )
+        }
+        if (isTopMenu && currentTab != MainTab.AUTH) {
+            TopPullMenuScrim(state = topMenuState)
         }
         }
 

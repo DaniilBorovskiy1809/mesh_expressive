@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import ru.mesh.expressive.ExpressiveFloatingDock
+import ru.mesh.expressive.data.model.AcademicClassRankItem
 import ru.mesh.expressive.data.model.AttendanceDayRecord
 import ru.mesh.expressive.data.model.EmiasRecord
 import ru.mesh.expressive.data.model.HomeworkItem
@@ -64,6 +65,7 @@ import ru.mesh.expressive.data.model.MarkItem
 import ru.mesh.expressive.data.model.MealTransaction
 import ru.mesh.expressive.data.model.MealsBalance
 import ru.mesh.expressive.data.model.PortfolioAchievementItem
+import ru.mesh.expressive.data.model.RatingInfo
 import ru.mesh.expressive.data.model.RoundingLimits
 import ru.mesh.expressive.data.model.SchoolVisitRecord
 import ru.mesh.expressive.data.model.StudentProfile
@@ -79,6 +81,7 @@ import ru.mesh.expressive.ui.screens.EmiasCertificateCard
 import ru.mesh.expressive.ui.screens.FixableMarksGroupCard
 import ru.mesh.expressive.ui.screens.MarkCalculatorContent
 import ru.mesh.expressive.ui.screens.PortfolioAchievementCard
+import ru.mesh.expressive.ui.screens.RatingScreenContent
 import ru.mesh.expressive.ui.screens.StudyPeriodSelectorRow
 import ru.mesh.expressive.ui.screens.SubjectMarksCard
 import ru.mesh.expressive.ui.theme.ExpressiveCardShape
@@ -88,6 +91,7 @@ import ru.mesh.expressive.ui.theme.ScoreGreenDark
 import ru.mesh.expressive.ui.theme.ScoreGreenContainerDark
 import ru.mesh.expressive.ui.viewmodel.DashboardDay
 import ru.mesh.expressive.ui.viewmodel.MainTab
+import ru.mesh.expressive.ui.viewmodel.RatingPeriodMode
 
 private val PinkMonetDarkScheme = darkColorScheme(
     primary = Color(0xFFF2B8D6),
@@ -813,6 +817,97 @@ fun PromoPortfolioPinkPreview() {
             }
             Box(modifier = Modifier.align(Alignment.BottomCenter)) {
                 PromoBottomDock(tab = MainTab.DASHBOARD)
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, heightDp = 834, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun PromoRatingPinkPreview() {
+    val ranks = listOf(
+        AcademicClassRankItem(rankPlace = 1, averageMark = 4.92, rankStatus = "stable", isCurrentUser = false, personId = "1", displayName = "Мария Кузнецова"),
+        AcademicClassRankItem(rankPlace = 2, averageMark = 4.86, rankStatus = "up", isCurrentUser = true, personId = "2", displayName = "Александр Смирнов (Вы)"),
+        AcademicClassRankItem(rankPlace = 3, averageMark = 4.74, rankStatus = "down", isCurrentUser = false, personId = "3", displayName = "Дмитрий Попов"),
+        AcademicClassRankItem(rankPlace = 4, averageMark = 4.58, rankStatus = "up", isCurrentUser = false, personId = "4", displayName = "Софья Морозова"),
+        AcademicClassRankItem(rankPlace = 5, averageMark = 4.35, rankStatus = "stable", isCurrentUser = false, personId = "5", displayName = "Егор Волков"),
+        AcademicClassRankItem(rankPlace = 6, averageMark = 4.12, rankStatus = "down", isCurrentUser = false, personId = "6", displayName = "Кирилл Новиков"),
+        AcademicClassRankItem(rankPlace = 7, averageMark = 3.88, rankStatus = "stable", isCurrentUser = false, personId = "7", displayName = "Анна Соколова")
+    )
+    val subjects = listOf(
+        SubjectSummary(subjectId = 1L, subject = "Алгебра"),
+        SubjectSummary(subjectId = 2L, subject = "Информатика"),
+        SubjectSummary(subjectId = 3L, subject = "Физика")
+    )
+    PromoPinkMonetTheme {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface)
+        ) {
+            RatingScreenContent(
+                rating = RatingInfo(classRank = 2, totalInClass = 28, score = 94, rankChange = 1),
+                academicRanks = ranks,
+                semesterAcademicRanks = emptyList(),
+                classmates = emptyList(),
+                profile = StudentProfile(firstName = "Александр", lastName = "Смирнов"),
+                isRefreshing = false,
+                subjectSummaries = subjects,
+                selectedRatingSubjectId = null,
+                subjectAcademicRanks = emptyList(),
+                isSubjectRankLoading = false,
+                ratingPeriodMode = RatingPeriodMode.YEAR,
+                onRefresh = {},
+                onSelectPeriodMode = {},
+                onSelectSubject = {}
+            )
+            Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+                PromoBottomDock(tab = MainTab.RATING)
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, heightDp = 834, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun PromoRatingAnonPinkPreview() {
+    val ranks = listOf(
+        AcademicClassRankItem(rankPlace = 1, averageMark = 4.92, rankStatus = "stable", isCurrentUser = false, personId = "1", displayName = "Ученик 1"),
+        AcademicClassRankItem(rankPlace = 2, averageMark = 4.86, rankStatus = "up", isCurrentUser = true, personId = "2", displayName = "Вы"),
+        AcademicClassRankItem(rankPlace = 3, averageMark = 4.74, rankStatus = "down", isCurrentUser = false, personId = "3", displayName = "Ученик 3"),
+        AcademicClassRankItem(rankPlace = 3, averageMark = 4.74, rankStatus = "stable", isCurrentUser = false, personId = "4", displayName = "Ученик 4"),
+        AcademicClassRankItem(rankPlace = 4, averageMark = 4.35, rankStatus = "stable", isCurrentUser = false, personId = "5", displayName = "Ученик 5"),
+        AcademicClassRankItem(rankPlace = 5, averageMark = 4.12, rankStatus = "down", isCurrentUser = false, personId = "6", displayName = "Ученик 6")
+    )
+    val subjects = listOf(
+        SubjectSummary(subjectId = 1L, subject = "Алгебра"),
+        SubjectSummary(subjectId = 2L, subject = "Информатика"),
+        SubjectSummary(subjectId = 3L, subject = "Физика")
+    )
+    PromoPinkMonetTheme {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface)
+        ) {
+            RatingScreenContent(
+                rating = RatingInfo(classRank = 2, totalInClass = 28, score = 94, rankChange = 1),
+                academicRanks = ranks,
+                semesterAcademicRanks = emptyList(),
+                classmates = emptyList(),
+                profile = StudentProfile(firstName = "Александр", lastName = "Смирнов"),
+                isRefreshing = false,
+                subjectSummaries = subjects,
+                selectedRatingSubjectId = null,
+                subjectAcademicRanks = emptyList(),
+                isSubjectRankLoading = false,
+                ratingPeriodMode = RatingPeriodMode.YEAR,
+                onRefresh = {},
+                onSelectPeriodMode = {},
+                onSelectSubject = {}
+            )
+            Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+                PromoBottomDock(tab = MainTab.RATING)
             }
         }
     }
