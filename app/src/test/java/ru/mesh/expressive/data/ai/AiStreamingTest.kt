@@ -8,7 +8,7 @@ import org.junit.Test
 
 class AiStreamingTest {
 
-    private val decoder = AiStreamChunkDecoder()
+    private val decoder = AiSseChunkDecoder()
 
     @Test
     fun `decodes content delta chunks`() {

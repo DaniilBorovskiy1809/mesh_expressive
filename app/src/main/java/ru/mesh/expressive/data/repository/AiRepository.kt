@@ -12,7 +12,7 @@ import retrofit2.converter.gson.GsonConverterFactory
 import ru.mesh.expressive.data.ai.AiChatMessage
 import ru.mesh.expressive.data.ai.AiChatRequest
 import ru.mesh.expressive.data.ai.AiChatResponse
-import ru.mesh.expressive.data.ai.AiChatStreamChunkDecoder
+import ru.mesh.expressive.data.ai.AiSseChunkDecoder
 import ru.mesh.expressive.data.ai.AiEndpoint
 import ru.mesh.expressive.data.ai.AiErrorEnvelope
 import ru.mesh.expressive.data.ai.contentText
@@ -181,7 +181,7 @@ class AiRepository(
     }
 
     private fun readEventStream(body: ResponseBody, onDelta: (String) -> Unit): String {
-        val decoder = AiStreamChunkDecoder(gson)
+        val decoder = AiSseChunkDecoder(gson)
         val full = StringBuilder()
         val rawBody = StringBuilder()
         body.use { response ->
@@ -203,7 +203,7 @@ class AiRepository(
     }
 
     private fun readEventText(raw: String, onDelta: (String) -> Unit): String {
-        val decoder = AiStreamChunkDecoder(gson)
+        val decoder = AiSseChunkDecoder(gson)
         val full = StringBuilder()
         raw.lineSequence().forEach { line ->
             consumeStreamLine(line, decoder, full, onDelta)
@@ -214,7 +214,7 @@ class AiRepository(
     /** Возвращает true, если сервер прислал `[DONE]`. */
     private fun consumeStreamLine(
         line: String,
-        decoder: AiStreamChunkDecoder,
+        decoder: AiSseChunkDecoder,
         full: StringBuilder,
         onDelta: (String) -> Unit,
     ): Boolean {
