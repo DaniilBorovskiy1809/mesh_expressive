@@ -36,7 +36,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,7 +71,15 @@ internal fun LazyListScope.aiSettingsItems(
     onActivate: (AiEndpoint) -> Unit,
 ) {
     item(key = "ai_section") {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        val readyEndpoints = config.endpoints.filter { it.isReady() }
+        val activeEndpoint = config.endpoints.firstOrNull { it.id == config.activeId }
+        val showSelector = config.endpoints.size > 1 && readyEndpoints.isNotEmpty()
+        val selectorOffset = if (showSelector) 1 else 0
+        val cardCount = config.endpoints.size + 1 + selectorOffset
+
+        // Один LazyColumn-item, как в остальных настройках: карточки идут
+        // вплотную (4 dp), а не через общий 14-dp интервал списка.
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             SettingsSectionHeader("ИИ")
             Text(
                 text = "OpenAI-совместимые API для авторешения ЦДЗ. Ключи хранятся " +
@@ -80,13 +87,43 @@ internal fun LazyListScope.aiSettingsItems(
                     "на выбранный вами сервер.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+                modifier = Modifier.padding(horizontal = 12.dp),
             )
 
-            val count = config.endpoints.size + 1
+            if (showSelector) {
+                ExpressiveSegmentedCard(index = 0, count = cardCount) {
+                    Text(
+                        text = "Активный API",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Кнопка молнии в ЦДЗ использует выбранный сервер",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    // M3 Expressive Connected Button Group — тот же селектор,
+                    // что используется в остальных настройках.
+                    ru.mesh.expressive.ui.components.M3ConnectedButtonGroup(
+                        items = readyEndpoints,
+                        selectedItem = activeEndpoint?.takeIf { it.isReady() },
+                        onItemSelected = onActivate,
+                        label = { endpoint -> endpoint.name.ifBlank { endpoint.baseUrl } },
+                        icon = { Icons.Rounded.SmartToy },
+                        showCheckmark = true,
+                        scrollable = true,
+                        useBackdropBlur = false,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
             config.endpoints.forEachIndexed { index, endpoint ->
                 val active = config.activeId == endpoint.id
-                ExpressiveSegmentedCard(index = index, count = count) {
+                ExpressiveSegmentedCard(
+                    index = index + selectorOffset,
+                    count = cardCount,
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AiSettingsIconBadge(active = active)
                         Spacer(modifier = Modifier.width(12.dp))
@@ -121,11 +158,6 @@ internal fun LazyListScope.aiSettingsItems(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        RadioButton(
-                            selected = active,
-                            enabled = endpoint.isReady() || active,
-                            onClick = { if (!active) onActivate(endpoint) },
-                        )
                         IconButton(onClick = { onEdit(endpoint) }) {
                             Icon(
                                 imageVector = Icons.Rounded.Edit,
@@ -144,7 +176,10 @@ internal fun LazyListScope.aiSettingsItems(
                 }
             }
 
-            ExpressiveSegmentedCard(index = config.endpoints.size, count = count) {
+            ExpressiveSegmentedCard(
+                index = config.endpoints.size + selectorOffset,
+                count = cardCount,
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

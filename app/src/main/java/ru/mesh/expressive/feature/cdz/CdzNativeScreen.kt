@@ -90,6 +90,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import ru.mesh.expressive.data.repository.AiRepository
 import ru.mesh.expressive.data.repository.CdzSolveClient
@@ -138,6 +139,7 @@ fun CdzNativeScreen(
     val aiEndpoint = remember { viewModel.aiEndpoints.activeReadyEndpoint() }
     val aiRepository = remember { AiRepository() }
     var aiSolving by remember { mutableStateOf(false) }
+    var aiStreaming by remember { mutableStateOf(false) }
 
     fun resultUrl(attemptId: Long) =
         "${CdzSolveClient.BASE}/exam/challenge/${viewModel.challengeCode}/attempt/$attemptId"
@@ -146,6 +148,11 @@ fun CdzNativeScreen(
         val endpoint = aiEndpoint ?: return
         if (aiSolving || viewModel.busy || viewModel.tasks.isEmpty()) return
         aiSolving = true
+        aiStreaming = true
+        aiSheetVisible = true
+        aiScriptText = ""
+        aiReport = null
+        aiExportFeedback = null
         coroutineScope.launch {
             try {
                 val tasks = viewModel.tasks
@@ -158,21 +165,46 @@ fun CdzNativeScreen(
                     failedImageLinks = emptyList(),
                     imageTagsByTask = extracted.imageTagsByTask,
                 )
-                val aiResult = aiRepository.complete(endpoint, prompt)
+                val aiResult = aiRepository.completeStreaming(endpoint, prompt) { delta ->
+                    // Snapshot-state безопасно обновлять из фонового потока;
+                    // сюда приходят только текстовые чанки этого запроса.
+                    aiScriptText += delta
+                }
+                aiStreaming = false
                 if (aiResult.isFailure) {
                     val failure = aiResult.exceptionOrNull()
-                    snackbar.showSnackbar("ИИ: ${failure?.message ?: "ошибка запроса"}")
+                    val text = "ИИ: ${failure?.message ?: "ошибка запроса"}"
+                    aiReport = CdzAiBatchSaveReport(
+                        savedCount = 0,
+                        totalAttempted = 0,
+                        warnings = emptyList(),
+                        fatalError = text,
+                    )
+                    snackbar.showSnackbar(text)
                     return@launch
                 }
                 val answer = aiResult.getOrThrow()
                 aiScriptText = answer
+                aiApplyingScript = true
                 val report = viewModel.applyAndSaveAiScriptAnswers(answer)
                 aiReport = report
-                aiSheetVisible = true
                 val message = report.fatalError
                     ?: "ИИ сохранил ${report.savedCount} из ${report.totalAttempted}"
                 snackbar.showSnackbar(message)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val text = "ИИ: ${failure.message ?: "ошибка запроса"}"
+                aiReport = CdzAiBatchSaveReport(
+                    savedCount = 0,
+                    totalAttempted = 0,
+                    warnings = emptyList(),
+                    fatalError = text,
+                )
+                snackbar.showSnackbar(text)
             } finally {
+                aiStreaming = false
+                aiApplyingScript = false
                 aiSolving = false
             }
         }
@@ -487,8 +519,11 @@ fun CdzNativeScreen(
                     aiReport = null
                 },
                 applyingScript = aiApplyingScript,
+                streaming = aiStreaming,
                 onApplyScript = {
-                    if (aiApplyingScript || aiScriptText.isBlank()) return@CdzAiAssistantSheet
+                    if (aiApplyingScript || aiStreaming || aiScriptText.isBlank()) {
+                        return@CdzAiAssistantSheet
+                    }
                     aiApplyingScript = true
                     aiReport = null
                     coroutineScope.launch {

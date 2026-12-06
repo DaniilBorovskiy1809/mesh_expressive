@@ -101,6 +101,7 @@ internal fun CdzAiAssistantSheet(
     onPasteScript: () -> Unit,
     onClearScript: () -> Unit,
     applyingScript: Boolean,
+    streaming: Boolean,
     onApplyScript: () -> Unit,
     report: CdzAiBatchSaveReport?,
     onDismiss: () -> Unit,
@@ -224,6 +225,7 @@ internal fun CdzAiAssistantSheet(
                         onPasteScript = onPasteScript,
                         onClearScript = onClearScript,
                         applyingScript = applyingScript,
+                        streaming = streaming,
                         onApplyScript = onApplyScript,
                         report = report,
                     )
@@ -248,6 +250,7 @@ internal fun CdzAiAssistantSheetContent(
     onPasteScript: () -> Unit,
     onClearScript: () -> Unit,
     applyingScript: Boolean,
+    streaming: Boolean,
     onApplyScript: () -> Unit,
     report: CdzAiBatchSaveReport?,
     modifier: Modifier = Modifier,
@@ -457,7 +460,7 @@ internal fun CdzAiAssistantSheetContent(
                 if (scriptText.isNotBlank()) {
                     TextButton(
                         onClick = onClearScript,
-                        enabled = !applyingScript,
+                        enabled = !applyingScript && !streaming,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     ) {
                         Icon(
@@ -471,7 +474,7 @@ internal fun CdzAiAssistantSheetContent(
                 }
                 FilledTonalButton(
                     onClick = onPasteScript,
-                    enabled = !applyingScript,
+                    enabled = !applyingScript && !streaming,
                     shape = PillShape,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
@@ -486,10 +489,43 @@ internal fun CdzAiAssistantSheetContent(
             }
         }
 
+        AnimatedVisibility(visible = streaming) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 1f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    M3CircularWavyLoader(
+                        size = 20.dp,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ИИ пишет ответ…",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        Text(
+                            text = "Скрипт появляется по мере генерации",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.82f),
+                        )
+                    }
+                }
+            }
+        }
+
         OutlinedTextField(
             value = scriptText,
             onValueChange = onScriptTextChange,
             enabled = !applyingScript,
+            readOnly = streaming,
             minLines = 4,
             maxLines = 8,
             shape = RoundedCornerShape(16.dp),
@@ -513,20 +549,20 @@ internal fun CdzAiAssistantSheetContent(
 
         Button(
             onClick = onApplyScript,
-            enabled = scriptText.isNotBlank() && !applyingScript,
+            enabled = scriptText.isNotBlank() && !applyingScript && !streaming,
             shape = PillShape,
             contentPadding = PaddingValues(vertical = 14.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp),
         ) {
-            if (applyingScript) {
+            if (applyingScript || streaming) {
                 M3CircularWavyLoader(
                     size = 20.dp,
                     color = MaterialTheme.colorScheme.onPrimary,
                 )
                 Spacer(Modifier.width(10.dp))
-                Text("Отправка ответов...")
+                Text(if (streaming) "ИИ пишет ответ..." else "Отправка ответов...")
             } else {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
