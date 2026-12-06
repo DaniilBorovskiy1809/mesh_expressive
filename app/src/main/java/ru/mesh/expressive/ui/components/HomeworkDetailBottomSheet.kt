@@ -342,7 +342,8 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                             title = testTitle,
                                             homeworkEntryId = resolvedEntryId,
                                             materialUuid = resolvedMaterialUuid,
-                                            lessonId = hw.lessonId
+                                            lessonId = hw.lessonId,
+                                            typeName = testMat.typeName,
                                         )
                                     },
                                     onOpenResults = { url ->

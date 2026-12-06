@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -52,6 +53,14 @@ object MeshFileDownloader {
             "txt" -> "text/plain"
             "png" -> "image/png"
             "jpg", "jpeg" -> "image/jpeg"
+            "mp4" -> "video/mp4"
+            "m4v" -> "video/mp4"
+            "mov" -> "video/quicktime"
+            "webm" -> "video/webm"
+            "m3u8" -> "application/vnd.apple.mpegurl"
+            "mp3" -> "audio/mpeg"
+            "m4a" -> "audio/mp4"
+            "ogg" -> "audio/ogg"
             else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "*/*"
         }
     }
@@ -86,7 +95,8 @@ object MeshFileDownloader {
         context: Context,
         url: String,
         suggestedFileName: String,
-        sessionManager: SessionManager? = null
+        sessionManager: SessionManager? = null,
+        cookieHeader: String? = null,
     ): DownloadResult = withContext(Dispatchers.IO) {
         if (url.isBlank()) {
             return@withContext DownloadResult.Error("Ссылка на файл пуста")
@@ -123,6 +133,11 @@ object MeshFileDownloader {
                 val activeSub = sessionManager.getActiveRegion().mesSubsystem.ifBlank { "familymp" }
                 requestBuilder.addHeader("x-mes-subsystem", activeSub)
                 requestBuilder.addHeader("client-type", "diary-mobile")
+                // Видео ЦДЗ отдаётся только с cookie нативной сессии.
+                (cookieHeader?.takeIf { it.isNotBlank() }
+                    ?: CookieManager.getInstance().getCookie(fullUrl))
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { requestBuilder.addHeader("Cookie", it) }
                 val path = Uri.parse(fullUrl).encodedPath.orEmpty()
                 if (path.contains("/family/mobile/")) {
                     val pidLong = profId.toLongOrNull() ?: 0L
@@ -182,6 +197,11 @@ object MeshFileDownloader {
                     "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "pptx"
                     "application/zip" -> "zip"
                     "text/plain" -> "txt"
+                    "video/mp4" -> "mp4"
+                    "video/webm" -> "webm"
+                    "video/quicktime" -> "mov"
+                    "audio/mpeg" -> "mp3"
+                    "audio/mp4" -> "m4a"
                     else -> ""
                 }
                 if (extFromCt.isNotBlank()) {

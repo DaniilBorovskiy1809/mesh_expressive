@@ -54,10 +54,33 @@ internal fun isExplicitDigitalTest(
         normType.contains("digital_teacher") ||
         normType.contains("smart_task") ||
         normType.contains("partner") ||
+        normType.contains("fizikon") ||
+        normType.contains("physicon") ||
         normTypeName.contains("тест") ||
         normTypeName.contains("кратковремен") ||
         normTypeName.contains("цдз") ||
-        normTypeName.contains("цифровой учитель")
+        normTypeName.contains("цифровой учитель") ||
+        normTypeName.contains("облако знаний") ||
+        normTypeName.contains("облака знаний") ||
+        normTypeName.contains("физкон")
+}
+
+/** «Облако знаний» не поддерживается нативно и всегда открывается в WebView. */
+internal fun isCloudKnowledgeMaterial(
+    type: String? = null,
+    typeName: String? = null,
+    title: String? = null,
+    url: String? = null,
+): Boolean {
+    val values = listOf(type, typeName, title, url)
+    return values.any { value ->
+        val low = value.orEmpty().lowercase()
+        low.contains("fizikon") ||
+            low.contains("physicon") ||
+            low.contains("облако знаний") ||
+            low.contains("облака знаний") ||
+            low.contains("физкон")
+    }
 }
 
 internal fun partitionTestAndFileMaterials(

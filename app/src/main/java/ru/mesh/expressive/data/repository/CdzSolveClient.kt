@@ -266,6 +266,9 @@ class CdzSolveClient private constructor(
         return RefreshResult(token, payload?.profileId)
     }
 
+    /** Cookie нативной CDZ-сессии для скачивания видео и файлов. */
+    fun cookieHeader(): String = CdzCookieJar.header(jar)
+
     private fun headers(
         referer: String,
         contentType: String? = "application/json",
@@ -431,6 +434,28 @@ class CdzSolveClient private constructor(
                 throw CdzSolveException("Не удалось получить результат (HTTP ${response.code()}).")
             }
             JsonParser.parseString(response.body()?.string().orEmpty()).asJsonObject
+        }
+
+    /**
+     * Метаданные материала CMS (нужны для прямых ссылок на видео).
+     *
+     * Это read-only GET; ошибка не фатальна — при сбое используем исходный URL.
+     */
+    suspend fun materialMetadata(materialId: String): JsonObject? =
+        withContext(Dispatchers.IO) {
+            if (materialId.isBlank()) return@withContext null
+            val response = runCatching {
+                withSessionRetry {
+                    api.material(materialId, headers("$BASE/material/$materialId"))
+                }
+            }.getOrNull() ?: return@withContext null
+            if (!response.isSuccessful) {
+                response.errorBody()?.close()
+                return@withContext null
+            }
+            runCatching {
+                JsonParser.parseString(response.body()?.string().orEmpty()).asJsonObject
+            }.getOrNull()
         }
 
     /** История попыток: assignments/my -> context/{id}/result. */

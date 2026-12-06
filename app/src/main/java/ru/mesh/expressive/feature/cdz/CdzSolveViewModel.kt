@@ -20,6 +20,8 @@ import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.repository.CdzFizikonClient
 import ru.mesh.expressive.data.repository.CdzSolveClient
 import ru.mesh.expressive.data.repository.CdzSolveException
+import ru.mesh.expressive.util.DownloadResult
+import ru.mesh.expressive.util.MeshFileDownloader
 
 enum class CdzPhase { Loading, Choice, Game }
 
@@ -150,6 +152,50 @@ class CdzSolveViewModel(
         }
     }
 
+    /**
+     * Скачивает видео из условия ЦДЗ.
+     *
+     * Плеера в expressive нет, поэтому видео не открывается, а сохраняется
+     * в «Загрузки». Если в блоке только `atomic_id`, сначала берём прямой
+     * `custom_meta.file_url` из read-only метаданных CMS.
+     */
+    fun downloadTaskMedia(block: JSONObject) {
+        viewModelScope.launch {
+            message = null
+            try {
+                val direct = cdzDirectVideoUrl(block)
+                val resolved = direct.ifBlank {
+                    val api = client
+                    cdzMediaIdCandidates(block).firstNotNullOfOrNull { id ->
+                        api?.materialMetadata(id)
+                            ?.let { JSONObject(it.toString()) }
+                            ?.let(::cdzVideoUrlFromMetadata)
+                    }.orEmpty()
+                }
+                if (resolved.isBlank()) {
+                    message = "Не удалось получить ссылку на видео."
+                    return@launch
+                }
+                message = when (
+                    val result = MeshFileDownloader.downloadFile(
+                        context = app,
+                        url = resolved,
+                        suggestedFileName = cdzVideoDownloadName(block, resolved),
+                        sessionManager = sessionManager,
+                        cookieHeader = client?.cookieHeader(),
+                    )
+                ) {
+                    is DownloadResult.Success -> "Видео сохранено: ${result.fileName}"
+                    is DownloadResult.Error -> "Не удалось скачать видео: ${result.message}"
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                message = "Не удалось скачать видео: ${failure.message ?: "ошибка сети"}"
+            }
+        }
+    }
+
     private suspend fun loadAttempts() {
         val api = client ?: return
         // Сетевой слой — Gson; модель ЦДЗ исторически на org.json, поэтому
@@ -244,6 +290,12 @@ class CdzSolveViewModel(
         }
     }
 
+    /**
+     * Авторешение только сохраняет ответы на сервере.
+     *
+     * Попытку здесь и вообще в фоновых/AI-потоках завершать нельзя: это
+     * отдельное явное действие пользователя в диалоге подтверждения.
+     */
     suspend fun applyAndSaveAiScriptAnswers(rawScript: String): CdzAiBatchSaveReport {
         val api = client
         val fiz = fizikonClient
@@ -426,8 +478,8 @@ class CdzSolveViewModel(
     }
 
     /**
-     * Ищет верные ответы в завершённых попытках и подставляет их только в
-     * пустые черновики. Ничего не отправляет на сервер.
+     * Ищет верные ответы в завершённых попытках, подставляет их только в пустые
+     * черновики и сразу сохраняет на сервере: это не локальный черновик.
      */
     private suspend fun prefillFromPreviousAttempts(parsed: List<CdzTask>, targetAttemptId: Long) {
         val api = client ?: return
@@ -478,18 +530,50 @@ class CdzSolveViewModel(
         val prefills = prefillAnswers(parsed, previous, draft, saved)
         if (prefills.isEmpty()) return
         if (attemptId != targetAttemptId) return
-        val updated = draft.toMutableMap()
+
         var applied = 0
-        prefills.forEach { (taskId, answer) ->
-            if (taskId !in saved && !hasAnswer(updated[taskId] ?: JSONObject())) {
-                updated[taskId] = answer
-                applied++
+        var failed = 0
+        busy = true
+        try {
+            prefills.forEach { (taskId, answer) ->
+                if (attemptId != targetAttemptId) return@forEach
+                if (taskId in saved || hasAnswer(draft[taskId] ?: JSONObject())) {
+                    return@forEach
+                }
+                try {
+                    api.sendAnswer(
+                        taskId,
+                        targetAttemptId,
+                        JsonParser.parseString(answer.toString()).asJsonObject,
+                    )
+                    // Пока шёл запрос, пользователь мог начать вводить свой
+                    // ответ. Не затираем его и не считаем задание сохранённым:
+                    // его нужно отправить отдельно.
+                    if (!hasAnswer(draft[taskId] ?: JSONObject())) {
+                        draft = draft + (taskId to answer)
+                        saved = saved + taskId
+                        applied++
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failed++
+                }
             }
+        } finally {
+            persistDraft()
+            busy = false
         }
-        if (applied == 0) return
-        draft = updated
-        persistDraft()
-        message = "Ответы из прошлой попытки подставлены. Проверьте и сохраните."
+
+        message = when {
+            applied > 0 && failed > 0 ->
+                "Ответы из прошлой попытки сохранены на сервере: $applied. Не удалось: $failed."
+            applied > 0 ->
+                "Ответы из прошлой попытки сохранены на сервере: $applied."
+            failed > 0 ->
+                "Не удалось сохранить ответы из прошлой попытки: $failed."
+            else -> null
+        }
     }
 
     private fun scopeKey(): String = sessionManager.personId.toString()

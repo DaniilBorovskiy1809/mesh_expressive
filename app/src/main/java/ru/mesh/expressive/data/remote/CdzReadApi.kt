@@ -87,6 +87,12 @@ internal interface CdzReadApi {
 
     // --- Нативное решение ЦДЗ (порт MESHFOSS CdzNativeClient) ---
 
+    @GET("cms/api/v5/materials/{id}")
+    suspend fun material(
+        @Path("id") id: String,
+        @HeaderMap headers: Map<String, String>
+    ): Response<ResponseBody>
+
     @GET("webtests/exam/rest/secure/challenge/{challenge}/info")
     suspend fun challengeInfo(
         @Path("challenge") challenge: String,

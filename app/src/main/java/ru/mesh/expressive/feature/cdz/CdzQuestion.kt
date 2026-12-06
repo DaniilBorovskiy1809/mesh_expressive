@@ -3,7 +3,14 @@ package ru.mesh.expressive.feature.cdz
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -21,6 +28,7 @@ import org.json.JSONObject
 fun CdzQuestionContent(
     elements: JSONArray,
     modifier: Modifier = Modifier,
+    onDownloadVideo: ((JSONObject) -> Unit)? = null,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -28,7 +36,7 @@ fun CdzQuestionContent(
     ) {
         for (index in 0 until elements.length()) {
             val block = elements.optJSONObject(index) ?: continue
-            CdzQuestionBlock(block)
+            CdzQuestionBlock(block, onDownloadVideo = onDownloadVideo)
         }
     }
 }
@@ -38,10 +46,11 @@ fun CdzQuestionContent(
 internal fun CdzQuestionBlock(
     block: JSONObject,
     modifier: Modifier = Modifier,
+    onDownloadVideo: ((JSONObject) -> Unit)? = null,
 ) {
     val type = block.optString("type")
     if (type == "content/atomic") {
-        CdzAtomicMedia(block, modifier)
+        CdzAtomicMedia(block, modifier, onDownloadVideo)
         return
     }
     if (type.startsWith("content/math") || block.optString("atomic_type") == "math") {
@@ -96,7 +105,7 @@ internal fun CdzQuestionBlock(
             continue
         }
         if (cdzAtomicMediaType(part).isNotBlank()) {
-            CdzAtomicMedia(part, modifier)
+            CdzAtomicMedia(part, modifier, onDownloadVideo)
             continue
         }
         if (partType.startsWith("content/text")) {
@@ -118,17 +127,54 @@ internal fun CdzQuestionBlock(
 }
 
 @Composable
-private fun CdzAtomicMedia(block: JSONObject, modifier: Modifier = Modifier) {
+private fun CdzAtomicMedia(
+    block: JSONObject,
+    modifier: Modifier = Modifier,
+    onDownloadVideo: ((JSONObject) -> Unit)? = null,
+) {
     when (cdzAtomicMediaType(block)) {
         "image" -> CdzAtomicImage(block, modifier)
-        // Media3-плеер в expressive не подключён: видео в условии теста
-        // открывается во встроенном браузере, а здесь показываем подпись.
-        "video" -> androidx.compose.material3.Text(
-            text = block.optString("description").ifBlank { "Видео в условии — откройте во встроенном браузере" },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = modifier,
+        // Media3-плеер в expressive не подключён. Видео не открываем, а
+        // сохраняем в «Загрузки» — ровно то, что нужно без встроенного плеера.
+        "video" -> CdzAtomicVideo(block, modifier, onDownloadVideo)
+    }
+}
+
+@Composable
+private fun CdzAtomicVideo(
+    block: JSONObject,
+    modifier: Modifier = Modifier,
+    onDownloadVideo: ((JSONObject) -> Unit)?,
+) {
+    val title = block.optString("description")
+        .ifBlank { block.optString("title") }
+        .trim()
+        .ifBlank { "Видео" }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
         )
+        if (onDownloadVideo != null) {
+            FilledTonalButton(
+                onClick = { onDownloadVideo(block) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = "Скачать видео",
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+        }
     }
 }
 

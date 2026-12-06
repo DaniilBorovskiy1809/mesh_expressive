@@ -67,8 +67,35 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import org.json.JSONArray
+import org.json.JSONObject
 import ru.mesh.expressive.data.repository.CdzAttemptInfoView
 import ru.mesh.expressive.data.repository.CdzResultTaskView
+import ru.mesh.expressive.feature.cdz.CdzGridResult
+import ru.mesh.expressive.feature.cdz.CdzOption
+import ru.mesh.expressive.feature.cdz.CdzOptionMedia
+import ru.mesh.expressive.feature.cdz.CdzQuestionContent
+import ru.mesh.expressive.feature.cdz.CdzRichText
+import ru.mesh.expressive.feature.cdz.CdzTableResult
+import ru.mesh.expressive.feature.cdz.answerType
+import ru.mesh.expressive.feature.cdz.gapAnswers
+import ru.mesh.expressive.feature.cdz.hasVisibleAnswer
+import ru.mesh.expressive.feature.cdz.imageGapPositions
+import ru.mesh.expressive.feature.cdz.imageGapSelection
+import ru.mesh.expressive.feature.cdz.inlineSelections
+import ru.mesh.expressive.feature.cdz.label
+import ru.mesh.expressive.feature.cdz.parseGrid
+import ru.mesh.expressive.feature.cdz.parseGridValues
+import ru.mesh.expressive.feature.cdz.parseInlineChoices
+import ru.mesh.expressive.feature.cdz.parseMatch
+import ru.mesh.expressive.feature.cdz.parseOptions
+import ru.mesh.expressive.feature.cdz.parseOrderMultiple
+import ru.mesh.expressive.feature.cdz.parseTable
+import ru.mesh.expressive.feature.cdz.parseTableValues
+import ru.mesh.expressive.feature.cdz.resultTextValues
+import ru.mesh.expressive.feature.cdz.selectedOptionIds
+import ru.mesh.expressive.feature.cdz.textAnswers
+import ru.mesh.expressive.feature.cdz.visibleCorrectAnswer
 import ru.mesh.expressive.ui.theme.ExpressiveCardShape
 import ru.mesh.expressive.ui.theme.ExpressiveHeroShape
 import ru.mesh.expressive.ui.theme.LocalIsDarkTheme
@@ -557,7 +584,22 @@ private fun CdzSummaryCard(info: CdzAttemptInfoView) {
 @Composable
 private fun CdzTaskCard(task: CdzResultTaskView) {
     val isDark = LocalIsDarkTheme.current
-    val statusMeta = taskStatusMeta(task.status, isDark)
+    val correctness = task.feedback?.optString("correctness").orEmpty()
+    val awaitingReview = task.awaitingReview ||
+        task.status.equals("AWAIT_FOR_REVIEW", ignoreCase = true) ||
+        task.status.equals("NOT_CHECKED", ignoreCase = true)
+    val statusMeta = taskStatusMeta(
+        status = if (awaitingReview) "not_checked" else task.status,
+        isDark = isDark,
+    )
+    val userAnswer = task.userAnswer?.takeIf { hasVisibleAnswer(it) }
+    val correctAnswer = remember(task.answer, task.feedback, awaitingReview, correctness) {
+        if (awaitingReview || correctness.equals("CORRECT", ignoreCase = true)) {
+            null
+        } else {
+            visibleCorrectAnswer(task.answer, task.feedback)
+        }
+    }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -621,35 +663,38 @@ private fun CdzTaskCard(task: CdzResultTaskView) {
                 }
             }
 
-            if (task.questionText.isNotBlank()) {
-                Text(
-                    text = task.questionText,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+            if (task.question.length() > 0) {
+                CdzQuestionContent(elements = task.question)
             }
-            if (task.userAnswerText.isNotBlank()) {
+            userAnswer?.let { answer ->
                 AnswerBlock(
                     label = "Ваш ответ",
-                    value = task.userAnswerText,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                )
+                ) {
+                    ResultAnswerPayload(task.answer, answer)
+                }
             }
-            if (task.correctAnswerText.isNotBlank()) {
+            correctAnswer?.let { answer ->
                 AnswerBlock(
                     label = "Правильный ответ",
-                    value = task.correctAnswerText,
                     containerColor = if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight,
                     labelColor = if (isDark) ScoreGreenDark else ScoreGreenLight,
-                )
+                ) {
+                    ResultAnswerPayload(task.answer, answer)
+                }
             }
             if (task.feedbackText.isNotBlank()) {
                 AnswerBlock(
                     label = "Комментарий",
-                    value = task.feedbackText,
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                     labelColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                )
+                ) {
+                    Text(
+                        text = task.feedbackText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
     }
@@ -658,9 +703,9 @@ private fun CdzTaskCard(task: CdzResultTaskView) {
 @Composable
 private fun AnswerBlock(
     label: String,
-    value: String,
     containerColor: Color,
     labelColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    content: @Composable () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -669,7 +714,7 @@ private fun AnswerBlock(
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
                 text = label,
@@ -677,13 +722,252 @@ private fun AnswerBlock(
                 fontWeight = FontWeight.SemiBold,
                 color = labelColor,
             )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            content()
         }
     }
+}
+
+@Composable
+private fun ResultAnswerPayload(
+    answer: JSONObject,
+    payload: JSONObject,
+) {
+    val type = answerType(answer).ifBlank { payload.optString("@answer_type") }
+    val options = remember(answer) { parseOptions(answer) }
+    val optionById = remember(options) { options.associateBy { it.id } }
+    val optionOrder = remember(options) { options.withIndex().associate { (index, option) -> option.id to index } }
+
+    when (type) {
+        "answer/single", "answer/multiple" -> {
+            val ids = remember(payload) {
+                buildList {
+                    payload.optJSONArray("ids")?.let { ids ->
+                        for (index in 0 until ids.length()) add(ids.optString(index).trim())
+                    }
+                    payload.optJSONArray("options_ids")?.let { ids ->
+                        for (index in 0 until ids.length()) add(ids.optString(index).trim())
+                    }
+                    val singleId = payload.optString("id").trim()
+                    if (singleId.isNotBlank()) add(singleId)
+                }.filter { it.isNotBlank() }
+                    .distinct()
+                    .sortedBy { optionOrder[it] ?: Int.MAX_VALUE }
+            }
+            ids.forEach { id -> OptionLine(optionById[id]) }
+        }
+
+        "answer/order" -> {
+            val ids = remember(payload) { idArray(payload.optJSONArray("ids_order")) }
+            ids.forEachIndexed { index, id -> OptionLine(optionById[id], "${index + 1}.") }
+        }
+
+        "answer/order/multiple" -> {
+            val groups = remember(answer, payload) {
+                val groupOptions = parseOrderMultiple(answer).associateBy { it.groupId }
+                val grouped = payload.optJSONArray("grouped_options") ?: JSONArray()
+                buildList {
+                    for (index in 0 until grouped.length()) {
+                        val group = grouped.optJSONObject(index) ?: continue
+                        val groupId = group.optString("order_group_id").trim()
+                        val ids = idArray(group.optJSONArray("ids_order"))
+                        val items = ids.mapNotNull { id ->
+                            groupOptions[groupId]?.options?.firstOrNull { it.id == id } ?: optionById[id]
+                        }
+                        if (items.isNotEmpty()) add(items)
+                    }
+                }
+            }
+            groups.forEachIndexed { groupIndex, items ->
+                Text(
+                    text = "Группа ${groupIndex + 1}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                items.forEachIndexed { index, option -> OptionLine(option, "${index + 1}.") }
+            }
+        }
+
+        "answer/match" -> {
+            val pairs = remember(payload) { parseMatch(payload).entries.toList() }
+            pairs.forEach { (source, target) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    OptionLine(optionById[source], modifier = Modifier.weight(1f))
+                    Text("→", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OptionLine(optionById[target], modifier = Modifier.weight(1f))
+                }
+            }
+        }
+
+        "answer/groups" -> {
+            val groups = remember(payload) {
+                val grouped = payload.optJSONArray("groups") ?: JSONArray()
+                buildList {
+                    for (index in 0 until grouped.length()) {
+                        val group = grouped.optJSONObject(index) ?: continue
+                        val groupId = group.optString("order_group_id").ifBlank {
+                            group.optString("group_id")
+                        }
+                        val ids = idArray(
+                            group.optJSONArray("options_ids") ?: group.optJSONArray("ids")
+                        )
+                        add(groupId to ids)
+                    }
+                }
+            }
+            groups.forEach { (groupId, ids) ->
+                val groupOption = optionById[groupId]?.takeIf { it.isGroup }
+                if (groupOption != null) {
+                    CdzRichText(
+                        text = groupOption.label(),
+                        spans = groupOption.textSpans,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                ids.forEach { id -> OptionLine(optionById[id]) }
+            }
+        }
+
+        "answer/table" -> {
+            val table = remember(answer) { parseTable(answer) }
+            val values = remember(payload) { parseTableValues(payload) }
+            if (values.isNotEmpty()) CdzTableResult(table = table, values = values)
+        }
+
+        "answer/grid" -> {
+            val grid = remember(answer) { parseGrid(answer) }
+            val values = remember(payload) { parseGridValues(payload) }
+            if (values.isNotEmpty()) CdzGridResult(grid = grid, values = values)
+        }
+
+        "answer/inline/choice/single", "answer/gap/match/text",
+        "answer/text/line_highlighting/match" -> {
+            val choices = remember(answer) { parseInlineChoices(answer) }
+            val selected = remember(payload) { inlineSelections(payload) }
+            choices.forEach { choice ->
+                val optionId = selected[choice.positionId] ?: return@forEach
+                val option = choice.options.firstOrNull { it.id == optionId } ?: optionById[optionId]
+                OptionLine(option, "${choice.position}.")
+            }
+        }
+
+        "answer/gap/text/input" -> {
+            val gaps = remember(answer, payload) {
+                gapAnswers(payload, answer.optJSONArray("text_position"))
+            }
+            gaps.forEach { gap ->
+                if (gap.values.isNotEmpty()) {
+                    Text(
+                        text = "${gap.index + 1}. ${gap.values.joinToString(" / ")}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+
+        "answer/gap/match/background/image/selection" -> {
+            val positions = remember(answer) { imageGapPositions(answer) }
+            val selected = remember(payload, positions) { imageGapSelection(payload, positions) }
+            if (selected.isNotEmpty()) {
+                Text(
+                    text = "Пропуски: ${selected.joinToString(", ")}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+
+        "answer/string/multiple" -> {
+            val lines = remember(payload) {
+                val answers = payload.optJSONArray("answers") ?: JSONArray()
+                buildList {
+                    for (index in 0 until answers.length()) {
+                        val item = answers.optJSONObject(index) ?: continue
+                        addAll(idArray(item.optJSONArray("strings")))
+                    }
+                }
+            }
+            lines.forEach { line ->
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+
+        "answer/number", "answer/number/interval", "answer/string", "answer/free" -> {
+            val values = remember(payload) { textAnswers(payload) }
+            values.forEach { value ->
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+
+        else -> {
+            val values = remember(payload) { resultTextValues(payload) }
+            values.forEach { value ->
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OptionLine(
+    option: CdzOption?,
+    prefix: String = "",
+    modifier: Modifier = Modifier,
+) {
+    if (option == null) return
+    val text = option.label()
+    if (text.isBlank() && option.imageUrl.isBlank() && option.video == null) return
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (text.isNotBlank()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                if (prefix.isNotBlank()) {
+                    Text(
+                        text = prefix,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                CdzRichText(
+                    text = text,
+                    spans = if (option.text.isNotBlank()) option.textSpans else emptyList(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        CdzOptionMedia(option)
+    }
+}
+
+private fun idArray(array: JSONArray?): List<String> {
+    if (array == null) return emptyList()
+    return (0 until array.length())
+        .map { array.optString(it).trim() }
+        .filter { it.isNotBlank() }
 }
 
 private data class TaskStatusMeta(

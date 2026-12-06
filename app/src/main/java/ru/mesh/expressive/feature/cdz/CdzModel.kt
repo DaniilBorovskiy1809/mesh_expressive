@@ -1360,9 +1360,9 @@ fun hasAnswer(answer: JSONObject): Boolean {
         }
         return false
     }
-    return answer.optString("id").isNotBlank() ||
-        answer.optString("string").isNotBlank() ||
-        answer.optString("number").isNotBlank()
+    return (!answer.isNull("id") && answer.optString("id").isNotBlank()) ||
+        (!answer.isNull("string") && answer.optString("string").isNotBlank()) ||
+        (!answer.isNull("number") && answer.optString("number").isNotBlank())
 }
 
 /**
@@ -1375,6 +1375,8 @@ fun hasVisibleAnswer(answer: JSONObject?): Boolean {
     if (answer == null || answer.length() == 0) return false
     if (answer.has("id") && !answer.isNull("id") && answer.optString("id").isNotBlank()) return true
     answer.optJSONArray("ids")?.let { return it.length() > 0 }
+    answer.optJSONArray("options_ids")?.let { return it.length() > 0 }
+    answer.optJSONArray("position_ids")?.let { return it.length() > 0 }
     answer.optJSONObject("match")?.let { return it.length() > 0 }
     answer.optJSONObject("cells")?.let { return parseTableValues(answer).isNotEmpty() }
     answer.optJSONArray("cells")?.let { return hasAnswer(answer) }
