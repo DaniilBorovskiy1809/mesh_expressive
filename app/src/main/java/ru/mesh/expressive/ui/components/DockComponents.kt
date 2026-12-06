@@ -17,7 +17,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -246,109 +244,94 @@ fun ExpressiveCapsuleDock(
             shadowElevation = if (dockOpacity >= 0.99f) 6.dp else 0.dp,
             border = borderStroke
         ) {
-            BoxWithConstraints {
-                val innerHorizontalPadding = if (tabs.size >= 5) 6.dp else 8.dp
-                val slotSpacing = 2.dp
-                val slotMinWidth = if (tabs.size >= 5) 38.dp else 48.dp
-                val unselectedCount = (tabs.size - 1).coerceAtLeast(0)
-                val totalGaps = slotSpacing * unselectedCount
-                val maxSelectedWidth = (maxWidth - innerHorizontalPadding * 2 - totalGaps - slotMinWidth * unselectedCount)
-                    .coerceAtLeast(slotMinWidth)
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEach { tab ->
+                    val isSelected = currentTab == tab
+                    val (activeIcon, inactiveIcon, label) = remember(tab) { mainTabMeta(tab) }
 
-                Row(
-                    modifier = Modifier.padding(horizontal = innerHorizontalPadding),
-                    horizontalArrangement = Arrangement.spacedBy(slotSpacing),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    tabs.forEach { tab ->
-                        val isSelected = currentTab == tab
-                        val (activeIcon, inactiveIcon, label) = remember(tab) { mainTabMeta(tab) }
-
-                        val pillColor by animateColorAsState(
-                            targetValue = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f)
-                            } else {
-                                Color.Transparent
-                            },
-                            animationSpec = effectColorSpring,
-                            label = "capsulePillColor_${tab.name}"
-                        )
-                        val contentColor by animateColorAsState(
-                            targetValue = if (isSelected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            animationSpec = effectColorSpring,
-                            label = "capsuleContentColor_${tab.name}"
-                        )
-                        val targetHorizontalPadding = if (tabs.size >= 5) 11.dp else 14.dp
-                        val horizontalPadding by animateDpAsState(
-                            targetValue = if (isSelected) targetHorizontalPadding else 0.dp,
-                            animationSpec = dpSpatialSpring,
-                            label = "capsulePad_${tab.name}"
-                        )
-                        val activeScale by animateFloatAsState(
-                            targetValue = if (isSelected && isDragging) 1.04f else 1f,
-                            animationSpec = spatialSpring,
-                            label = "capsuleScale_${tab.name}"
-                        )
-
-                        val slotWidthModifier = if (isSelected) {
-                            Modifier.widthIn(min = slotMinWidth, max = maxSelectedWidth)
+                    val pillColor by animateColorAsState(
+                        targetValue = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f)
                         } else {
-                            Modifier.width(slotMinWidth)
-                        }
+                            Color.Transparent
+                        },
+                        animationSpec = effectColorSpring,
+                        label = "capsulePillColor_${tab.name}"
+                    )
+                    val contentColor by animateColorAsState(
+                        targetValue = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = effectColorSpring,
+                        label = "capsuleContentColor_${tab.name}"
+                    )
+                    val horizontalPadding by animateDpAsState(
+                        targetValue = if (isSelected) 14.dp else 0.dp,
+                        animationSpec = dpSpatialSpring,
+                        label = "capsulePad_${tab.name}"
+                    )
+                    val activeScale by animateFloatAsState(
+                        targetValue = if (isSelected && isDragging) 1.04f else 1f,
+                        animationSpec = spatialSpring,
+                        label = "capsuleScale_${tab.name}"
+                    )
 
-                        Surface(
-                            modifier = slotWidthModifier
-                                .height(46.dp)
-                                .graphicsLayer {
-                                    scaleX = activeScale
-                                    scaleY = activeScale
-                                }
-                                .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onTabSelected(tab)
-                                },
-                            shape = CircleShape,
-                            color = pillColor
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = slotMinWidth, minHeight = 46.dp)
-                                    .padding(horizontal = horizontalPadding.coerceAtLeast(0.dp)),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
+                    val slotMinWidth = if (tabs.size >= 5) 42.dp else 48.dp
+                    Surface(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = slotMinWidth, minHeight = 46.dp)
+                            .height(46.dp)
+                            .graphicsLayer {
+                                scaleX = activeScale
+                                scaleY = activeScale
+                            }
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
                             ) {
-                                Icon(
-                                    imageVector = if (isSelected) activeIcon else inactiveIcon,
-                                    contentDescription = label,
-                                    tint = contentColor,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                AnimatedVisibility(
-                                    visible = isSelected,
-                                    enter = fadeIn(animationSpec = effectFloatSpring) +
-                                        expandHorizontally(animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f)),
-                                    exit = fadeOut(animationSpec = effectFloatSpring) +
-                                        shrinkHorizontally(animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f))
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Spacer(modifier = Modifier.width(if (tabs.size >= 5) 4.dp else 6.dp))
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = contentColor,
-                                            maxLines = 1,
-                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                        )
-                                    }
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTabSelected(tab)
+                            },
+                        shape = CircleShape,
+                        color = pillColor
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = slotMinWidth, minHeight = 46.dp)
+                                .padding(horizontal = horizontalPadding.coerceAtLeast(0.dp)),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) activeIcon else inactiveIcon,
+                                contentDescription = label,
+                                tint = contentColor,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            AnimatedVisibility(
+                                visible = isSelected,
+                                enter = fadeIn(animationSpec = effectFloatSpring) +
+                                    expandHorizontally(animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f)),
+                                exit = fadeOut(animationSpec = effectFloatSpring) +
+                                    shrinkHorizontally(animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f))
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = contentColor,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
