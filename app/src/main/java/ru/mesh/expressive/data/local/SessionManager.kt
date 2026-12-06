@@ -12,7 +12,8 @@ import ru.mesh.expressive.data.remote.RegionConfig
 import ru.mesh.expressive.data.remote.RegionRegistry
 
 class SessionManager(context: Context) {
-    private val prefs: SharedPreferences = getOrCreateEncryptedPrefs(context.applicationContext)
+    val appContext: Context = context.applicationContext
+    private val prefs: SharedPreferences = getOrCreateEncryptedPrefs(appContext)
     private val gson = Gson()
 
     companion object {

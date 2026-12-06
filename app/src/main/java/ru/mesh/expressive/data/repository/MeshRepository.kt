@@ -2062,8 +2062,8 @@ class MeshRepository(val sessionManager: SessionManager) {
         } catch (failure: Exception) {
             // Без сети часть вложенных запросов может выбросить исключение
             // наружу. Кэш уже загружен, поэтому не роняем приложение, а
-            // показываем офлайн-состояние.
-            _isOffline.value = true
+            // показываем офлайн-состояние только при реальном отсутствии сети.
+            _isOffline.value = shouldMarkOffline(failure)
             runCatching {
                 ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                     "REMOTE_REFRESH",
@@ -2073,6 +2073,40 @@ class MeshRepository(val sessionManager: SessionManager) {
         } finally {
             isFetchingRemote.set(false)
         }
+    }
+
+    private fun shouldMarkOffline(failure: Throwable): Boolean {
+        val networkState = runCatching {
+            val cm = sessionManager.appContext.getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+                as? android.net.ConnectivityManager ?: return@runCatching null
+            val active = cm.activeNetwork ?: return@runCatching false to false
+            val caps = cm.getNetworkCapabilities(active) ?: return@runCatching false to false
+            val hasInternet = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val hasValidated = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            hasInternet to hasValidated
+        }.getOrNull()
+
+        if (networkState != null) {
+            val (hasInternet, hasValidated) = networkState
+            if (!hasInternet) return true
+            if (hasValidated) return false
+        }
+
+        var cur: Throwable? = failure
+        var depth = 0
+        while (cur != null && depth < 8) {
+            when (cur) {
+                is java.net.UnknownHostException,
+                is java.net.ConnectException,
+                is java.net.NoRouteToHostException,
+                is java.net.SocketTimeoutException,
+                is java.net.SocketException,
+                is java.io.InterruptedIOException -> return true
+            }
+            cur = cur.cause
+            depth++
+        }
+        return false
     }
 
     private val gosuslugiApi by lazy {
@@ -6620,13 +6654,15 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
 
             _isOffline.value = false
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
             ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                 "EPGU_SYNC",
                 "Throwable: ${t.javaClass.simpleName}: ${t.message}"
             )
             _epguSyncError.value = "Ошибка загрузки ЕПГУ: ${t.message ?: t.javaClass.simpleName}"
-            _isOffline.value = true
+            _isOffline.value = shouldMarkOffline(t)
         }
     }
 
