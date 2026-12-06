@@ -11,6 +11,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import ru.mesh.expressive.data.local.CdzCookieJar
@@ -42,9 +44,11 @@ data class CdzResultTaskView(
     val number: Int,
     val status: String? = null,
     val scoreText: String? = null,
-    val questionText: String = "",
-    val userAnswerText: String = "",
-    val correctAnswerText: String = "",
+    val awaitingReview: Boolean = false,
+    val question: JSONArray = JSONArray(),
+    val answer: JSONObject = JSONObject(),
+    val userAnswer: JSONObject? = null,
+    val feedback: JSONObject? = null,
     val feedbackText: String = ""
 )
 
@@ -352,19 +356,35 @@ class CdzResultRepository(
         )
 
     private fun toTaskView(number: Int, task: CdzResultTaskDto): CdzResultTaskView {
-        val question = collectTexts(task.questionElements)
-        val type = answerType(task.answer)
-        val userAnswer = formatAnswer(task.userAnswer, task.answer, type)
-        val correctAnswer = formatAnswer(correctAnswerElement(task), task.answer, type)
-        val status = task.feedback?.string("correctness")?.takeIf { it.isNotBlank() }
+        val question = task.questionElements
+            ?.takeIf { it.isJsonArray }
+            ?.asJsonArray
+            ?.toString()
+            ?.let { runCatching { JSONArray(it) }.getOrNull() }
+            ?: JSONArray()
+        val answer = task.answer
+            ?.toString()
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?: JSONObject()
+        val userAnswer = task.userAnswer
+            ?.toString()
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val feedback = task.feedback
+            ?.toString()
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val status = feedback?.optString("correctness")?.trim()?.takeIf { it.isNotBlank() }
             ?: task.status?.trim()?.takeIf { it.isNotBlank() }
+        val awaitingReview = status.equals("AWAIT_FOR_REVIEW", ignoreCase = true) ||
+            task.status.equals("AWAIT_FOR_REVIEW", ignoreCase = true)
         return CdzResultTaskView(
             number = number,
             status = status,
             scoreText = formatScore(task.score, task.maxScore),
-            questionText = question.joinToString("\n"),
-            userAnswerText = userAnswer,
-            correctAnswerText = correctAnswer,
+            awaitingReview = awaitingReview,
+            question = question,
+            answer = answer,
+            userAnswer = userAnswer,
+            feedback = feedback,
             feedbackText = feedbackText(task.feedback)
         )
     }
@@ -452,9 +472,11 @@ class CdzResultRepository(
 
     private fun feedbackText(feedback: JsonObject?): String {
         if (feedback == null) return ""
-        return collectTexts(feedback)
-            .filterNot { it.equals("CORRECT", true) || it.equals("INCORRECT", true) ||
-                it.equals("PARTIALLY_CORRECT", true) }
+        val statuses = setOf("CORRECT", "INCORRECT", "PARTIALLY_CORRECT", "AWAIT_FOR_REVIEW")
+        return listOf("comment", "teacher_comment", "feedback", "message", "description", "text")
+            .mapNotNull { key -> feedback.string(key).takeIf { it.isNotBlank() } }
+            .filterNot { it.uppercase() in statuses }
+            .distinctBy { it.lowercase() }
             .joinToString("\n")
     }
 

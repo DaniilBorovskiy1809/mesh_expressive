@@ -176,4 +176,27 @@ class HomeworkMaterialsParserTest {
         assertEquals("Schools", tests[0].title)
         assertFalse(tests[0].isFile)
     }
+
+    @Test
+    fun `cloud knowledge is promoted to tests and marked for the in app browser`() {
+        val material = LessonMaterialItem(
+            title = "Облако знаний: дроби",
+            typeName = "Облако знаний",
+            url = "https://uchebnik.mos.ru/cms/materials/fizikon/view",
+            isFile = true
+        )
+
+        val (files, tests) = partitionTestAndFileMaterials(listOf(material), emptyList())
+
+        assertTrue(files.isEmpty())
+        assertEquals(1, tests.size)
+        assertFalse(tests[0].isFile)
+        assertTrue(
+            isCloudKnowledgeMaterial(
+                typeName = tests[0].typeName,
+                title = tests[0].title,
+                url = tests[0].url,
+            )
+        )
+    }
 }

@@ -118,12 +118,17 @@ fun TeacherAttachmentsSection(
         files.forEachIndexed { idx, fileMat ->
             val ext = fileMat.title.substringAfterLast('.', "").lowercase()
             val (icon, tintColor) = getFileVisuals(ext)
-            val isWebScenario = fileMat.typeName.contains("Сценарий", ignoreCase = true) ||
-                fileMat.typeName.contains("Интерактив", ignoreCase = true) ||
-                fileMat.typeName.contains("Видео", ignoreCase = true) ||
-                fileMat.url.orEmpty().contains("uchebnik.mos.ru/cms/materials", ignoreCase = true) ||
-                fileMat.url.orEmpty().endsWith("/view", ignoreCase = true)
-            val isDownloaded = !isWebScenario &&
+            val isVideo = fileMat.typeName.contains("Видео", ignoreCase = true) ||
+                ext in setOf("mp4", "m4v", "mov", "webm") ||
+                fileMat.url.orEmpty().substringBefore('?').lowercase()
+                    .let { url -> listOf(".mp4", ".m4v", ".mov", ".webm").any(url::endsWith) }
+            val isWebScenario = !isVideo && (
+                fileMat.typeName.contains("Сценарий", ignoreCase = true) ||
+                    fileMat.typeName.contains("Интерактив", ignoreCase = true) ||
+                    fileMat.url.orEmpty().contains("uchebnik.mos.ru/cms/materials", ignoreCase = true) ||
+                    fileMat.url.orEmpty().endsWith("/view", ignoreCase = true)
+                )
+            val isDownloaded = !isWebScenario && !isVideo &&
                 (downloadedFiles.contains(fileMat.title) || MeshFileDownloader.isDownloaded(context, fileMat.title))
             val isCurrentDownloading = downloadingUrl == fileMat.url && !fileMat.url.isNullOrBlank()
             val segShape = expressiveSheetSegmentShape(idx, files.size)
@@ -140,7 +145,15 @@ fun TeacherAttachmentsSection(
                                     url = url,
                                     title = fileMat.title,
                                     homeworkEntryId = fileMat.homeworkEntryId,
-                                    materialUuid = fileMat.materialUuid
+                                    materialUuid = fileMat.materialUuid,
+                                    typeName = fileMat.typeName,
+                                )
+                            } else if (isVideo) {
+                                viewModel.downloadAttachment(
+                                    context = context,
+                                    url = url,
+                                    fileName = videoDownloadName(fileMat.title, url),
+                                    openAfterDownload = false,
                                 )
                             } else {
                                 viewModel.openAttachment(context, url, fileMat.title)
@@ -201,7 +214,8 @@ fun TeacherAttachmentsSection(
                                         url = url,
                                         title = fileMat.title,
                                         homeworkEntryId = fileMat.homeworkEntryId,
-                                        materialUuid = fileMat.materialUuid
+                                        materialUuid = fileMat.materialUuid,
+                                        typeName = fileMat.typeName,
                                     )
                                 }
                             },
@@ -223,6 +237,31 @@ fun TeacherAttachmentsSection(
                             strokeWidth = 2.5.dp,
                             color = MaterialTheme.colorScheme.primary
                         )
+                    } else if (isVideo) {
+                        FilledTonalButton(
+                            onClick = {
+                                val url = fileMat.url.orEmpty()
+                                if (url.isNotBlank()) {
+                                    viewModel.downloadAttachment(
+                                        context = context,
+                                        url = url,
+                                        fileName = videoDownloadName(fileMat.title, url),
+                                        openAfterDownload = false,
+                                    )
+                                }
+                            },
+                            shape = PillShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Скачать", style = MaterialTheme.typography.labelSmall)
+                        }
                     } else if (isDownloaded) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ExpressiveIconButton(
@@ -289,9 +328,27 @@ fun TeacherAttachmentsSection(
     }
 }
 
+private fun videoDownloadName(title: String, url: String): String {
+    val lastSegment = url.substringBefore('?').substringAfterLast('/')
+    val extension = lastSegment.substringAfterLast('.', "")
+        .lowercase()
+        .takeIf { it in setOf("mp4", "m4v", "mov", "webm") }
+        ?: title.substringAfterLast('.', "").lowercase()
+            .takeIf { it in setOf("mp4", "m4v", "mov", "webm") }
+        ?: "mp4"
+    val base = title.trim()
+        .removeSuffix(".$extension")
+        .replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_")
+        .trim()
+        .take(72)
+        .ifBlank { "video" }
+    return "$base.$extension"
+}
+
 private fun getFileVisuals(extension: String): Pair<ImageVector, Color> {
     return when (extension.lowercase()) {
         "pdf" -> Icons.Rounded.PictureAsPdf to Color(0xFFE53935)
+        "mp4", "m4v", "mov", "webm" -> Icons.Rounded.Videocam to Color(0xFFD81B60)
         "odt", "doc", "docx" -> Icons.Rounded.Description to Color(0xFF1E88E5)
         "xls", "xlsx", "csv" -> Icons.Rounded.TableChart to Color(0xFF43A047)
         "ppt", "pptx" -> Icons.Rounded.Slideshow to Color(0xFFFB8C00)

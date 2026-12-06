@@ -37,6 +37,7 @@ import ru.mesh.expressive.data.repository.CdzResultException
 import ru.mesh.expressive.data.repository.CdzResultRepository
 import ru.mesh.expressive.data.repository.CdzSolveClient
 import ru.mesh.expressive.data.repository.MeshRepository
+import ru.mesh.expressive.data.repository.isCloudKnowledgeMaterial
 import ru.mesh.expressive.data.repository.MoskvenokException
 import ru.mesh.expressive.data.repository.MoskvenokRepository
 import ru.mesh.expressive.data.repository.MoskvenokUiState
@@ -3029,12 +3030,23 @@ class MeshMainViewModel(
         title: String = "Тестовое задание",
         homeworkEntryId: Long? = null,
         materialUuid: String? = null,
-        lessonId: Long? = null
+        lessonId: Long? = null,
+        typeName: String? = null,
     ) {
         closeLessonDetails()
         closeHomeworkDetails()
         if (CdzResultUrl.isResultUrl(url)) {
             openCdzResult(url, title)
+            return
+        }
+        if (isCloudKnowledgeMaterial(typeName = typeName, title = title, url = url)) {
+            openCloudKnowledgeInAppBrowser(
+                url = url,
+                title = title,
+                homeworkEntryId = homeworkEntryId,
+                materialUuid = materialUuid,
+                lessonId = lessonId,
+            )
             return
         }
         isGamificationWorkWebView = false
@@ -3052,6 +3064,34 @@ class MeshMainViewModel(
                 nonce = cdzSolveNonce
             )
         }
+    }
+
+    /**
+     * «Облако знаний» открывается сразу в WebView, без нативного решателя:
+     * у expressive нет поддержки его SCORM/CourseML-плеера.
+     */
+    fun openCloudKnowledgeInAppBrowser(
+        url: String,
+        title: String = "Облако знаний",
+        homeworkEntryId: Long? = null,
+        materialUuid: String? = null,
+        lessonId: Long? = null,
+    ) {
+        if (url.isBlank()) return
+        closeLessonDetails()
+        closeHomeworkDetails()
+        if (CdzResultUrl.isResultUrl(url)) {
+            openCdzResult(url, title)
+            return
+        }
+        isGamificationWorkWebView = false
+        lastTestRawUrl = url
+        lastTestTitle = title
+        lastTestHomeworkEntryId = homeworkEntryId
+        lastTestMaterialUuid = materialUuid
+        lastTestLessonId = lessonId
+        _activeTestExecutionTitle.value = title
+        _activeTestExecutionUrl.value = url
     }
 
     fun openTestInAppBrowser(
@@ -3088,6 +3128,10 @@ class MeshMainViewModel(
     fun refreshTestExecution(): Boolean {
         val rawUrl = lastTestRawUrl ?: return false
         if (isGamificationWorkWebView) return false
+        if (isCloudKnowledgeMaterial(title = lastTestTitle, url = rawUrl)) {
+            _activeTestExecutionUrl.value = rawUrl
+            return true
+        }
         viewModelScope.launch {
             val resolvedUrl = repository.resolveTestLaunchUrl(
                 rawUrl = rawUrl,

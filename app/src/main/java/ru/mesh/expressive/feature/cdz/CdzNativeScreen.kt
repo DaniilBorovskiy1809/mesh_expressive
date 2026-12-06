@@ -1149,7 +1149,10 @@ private fun GamePanel(
                                         answer = answer,
                                     )
                                 } else {
-                                    CdzQuestionContent(task.question)
+                                    CdzQuestionContent(
+                                        elements = task.question,
+                                        onDownloadVideo = viewModel::downloadTaskMedia,
+                                    )
                                 }
                             }
                         }
@@ -1307,12 +1310,15 @@ internal fun CdzConfirmFinishDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val incomplete = done < total || hasUnsaved
     val body = buildString {
-        append("Решено $done из $total.")
-        if (hasUnsaved) {
-            append(" Есть несохранённый ответ.")
+        if (incomplete) {
+            append("Сохранено только $done заданий из $total.")
+            append("\nНесохранённые задания не будут отправлены.")
+        } else {
+            append("Сохранено $done заданий из $total.")
         }
-        append("\nПосле сдачи изменить ответы нельзя.")
+        append("\nПосле завершения изменить ответы нельзя.")
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1328,15 +1334,35 @@ internal fun CdzConfirmFinishDialog(
         title = { Text("Завершить попытку?") },
         text = { Text(body) },
         confirmButton = {
-            Button(
-                onClick = onConfirm,
-                shape = PillShape,
-            ) {
-                Text("Сдать")
+            if (incomplete) {
+                Button(
+                    onClick = onDismiss,
+                    shape = PillShape,
+                ) {
+                    Text("Продолжить")
+                }
+            } else {
+                Button(
+                    onClick = onConfirm,
+                    shape = PillShape,
+                ) {
+                    Text("Завершить")
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
+            if (incomplete) {
+                TextButton(
+                    onClick = onConfirm,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) {
+                    Text("Завершить")
+                }
+            } else {
+                TextButton(onClick = onDismiss) { Text("Отмена") }
+            }
         },
     )
 }
