@@ -1,10 +1,8 @@
 package ru.mesh.expressive.data.ai
 
-import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import com.google.gson.annotations.SerializedName
 
 data class AiChatMessage(
@@ -107,71 +105,6 @@ fun extractAiModelIds(root: JsonElement?): List<String> {
         }?.trim()?.takeIf { it.isNotBlank() }
     }.distinct()
 }
-
-/** Текст потокового чанка: сохраняет пробелы и переводы строк. */
-fun JsonElement?.streamText(): String? {
-    val value = this ?: return null
-    if (value.isJsonPrimitive) {
-        return value.asString.takeIf { it.isNotEmpty() }
-    }
-    if (value.isJsonArray) {
-        val parts = value.asJsonArray.mapNotNull { part ->
-            when {
-                part.isJsonPrimitive -> part.asString
-                part.isJsonObject -> part.asJsonObject.stringOrNull("text")
-                    ?: part.asJsonObject.stringOrNull("content")
-                else -> null
-            }
-        }
-        return parts.joinToString("").takeIf { it.isNotEmpty() }
-    }
-    if (value.isJsonObject) {
-        return value.asJsonObject.stringOrNull("text")
-            ?: value.asJsonObject.stringOrNull("content")
-    }
-    return null
-}
-
-/**
- * Разбирает один SSE-payload (`data: {...}`) OpenAI-совместимого сервера.
- *
- * Чанки бывают с `delta.content`, с полным `message.content` (провайдер
- * проигнорировал `stream`) и с `error`. Ошибку возвращаем текстом, чтобы слой
- * репозитория мог обернуть её в [ru.mesh.expressive.data.repository.AiRequestException].
- */
-internal class AiStreamChunkDecoder(
-    private val gson: Gson = Gson(),
-) {
-    fun decode(payload: String): AiStreamDelta {
-        val trimmed = payload.trim()
-        if (trimmed == "[DONE]") return AiStreamDelta(done = true)
-        if (trimmed.isEmpty()) return AiStreamDelta()
-
-        val element = runCatching { JsonParser.parseString(trimmed) }.getOrNull()
-            ?: return AiStreamDelta()
-        val chunk = runCatching {
-            gson.fromJson(element, AiChatStreamChunk::class.java)
-        }.getOrNull() ?: return AiStreamDelta()
-
-        chunk.error?.message?.takeIf { it.isNotBlank() }?.let {
-            return AiStreamDelta(error = it)
-        }
-        val choice = chunk.choices.firstOrNull() ?: return AiStreamDelta()
-        val text = choice.delta?.content?.streamText()
-            ?: choice.message?.content?.contentText()
-            ?: choice.text?.takeIf { it.isNotEmpty() }
-        return AiStreamDelta(
-            text = text,
-            done = choice.finishReason != null,
-        )
-    }
-}
-
-internal data class AiStreamDelta(
-    val text: String? = null,
-    val done: Boolean = false,
-    val error: String? = null,
-)
 
 private fun JsonObject.stringOrNull(key: String): String? {
     val value = get(key) ?: return null
