@@ -517,10 +517,9 @@ private fun convertTaskAnswer(
                 .put("files", JSONArray()) to null
         }
         task.type == "answer/number" -> {
-            val text = rawToString(raw).trim().replace(',', '.')
-            val number = text.toDoubleOrNull()
-                ?: return null to "Задание $taskNum: '$text' не является числом"
-            val outNum: Any = if (number % 1.0 == 0.0) number.toLong() else number
+            val parsedNum = parseFlexibleNumber(rawToString(raw))
+                ?: return null to "Задание $taskNum: '${rawToString(raw).trim()}' не является числом"
+            val outNum: Any = if (parsedNum % 1.0 == 0.0) parsedNum.toLong() else parsedNum
             JSONObject()
                 .put("@answer_type", task.type)
                 .put("number", JSONArray().put(outNum)) to null
@@ -565,10 +564,12 @@ private fun convertTaskAnswer(
                 .put("@answer_type", task.type)
                 .put("ids_order", JSONArray(resolved)) to null
         }
-        task.type == "answer/match" -> {
+        task.type == "answer/match" ||
+            task.type == "answer/match/timeline" ||
+            task.type == "answer/match/rebus" -> {
             val left = options.filter { it.source }
             val right = options.filterNot { it.source }
-            val obj = raw as? JSONObject
+            val obj = toMatchObject(raw, left)
                 ?: return null to "Задание $taskNum: для сопоставления ожидается JSON-объект {\"a\": \"1\"}"
             val pairs = LinkedHashMap<String, String>()
             val keys = obj.keys()
@@ -582,7 +583,7 @@ private fun convertTaskAnswer(
             if (pairs.isEmpty()) {
                 return null to "Задание $taskNum: не удалось сопоставить ни одну пару"
             }
-            matchAnswer(pairs) to null
+            matchAnswer(pairs).put("@answer_type", task.type) to null
         }
         task.type == "answer/groups" -> {
             val groups = options.filter { it.isGroup }
@@ -776,15 +777,104 @@ private fun convertTaskAnswer(
 private fun toItemList(raw: Any?): List<Any?> = when (raw) {
     null, JSONObject.NULL -> emptyList()
     is JSONArray -> (0 until raw.length()).map { raw.opt(it) }
+    is JSONObject -> {
+        val out = mutableListOf<Any?>()
+        val keys = raw.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = raw.opt(k)
+            if (v == true || v.toString().equals("true", ignoreCase = true)) out += k
+        }
+        out
+    }
     is String -> {
         val t = raw.trim()
-        if (t.contains(',') && t.split(',').all { it.trim().length <= 3 }) {
-            t.split(',').map { it.trim() }
-        } else {
-            listOf(t)
+        when {
+            t.isEmpty() -> emptyList()
+            t.startsWith("[") -> runCatching { JSONArray(t) }.getOrNull()?.let { arr ->
+                (0 until arr.length()).map { arr.opt(it) }
+            } ?: listOf(t)
+            t.contains(';') || t.contains('\n') -> t.split(Regex("[;\n]+")).map { it.trim() }.filter { it.isNotEmpty() }
+            t.contains(',') -> t.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            t.length in 2..6 && t.all { it in 'a'..'z' || it in 'A'..'Z' || it in 'а'..'я' || it in 'А'..'Я' } ->
+                t.map { it.toString() }
+            else -> listOf(t)
         }
     }
     else -> listOf(raw)
+}
+
+private fun toMatchObject(raw: Any?, leftOptions: List<CdzOption>): JSONObject? {
+    when (raw) {
+        is JSONObject -> return raw
+        is JSONArray -> {
+            val obj = JSONObject()
+            for (i in 0 until raw.length()) {
+                val item = raw.opt(i)
+                when (item) {
+                    is JSONArray -> if (item.length() >= 2) {
+                        obj.put(item.opt(0)?.toString().orEmpty(), item.opt(1))
+                    }
+                    is JSONObject -> {
+                        val l = item.opt("left") ?: item.opt("source") ?: item.opt("key")
+                        val r = item.opt("right") ?: item.opt("target") ?: item.opt("value")
+                        if (l != null && r != null) {
+                            obj.put(l.toString(), r)
+                        } else {
+                            val ks = item.keys()
+                            while (ks.hasNext()) {
+                                val k = ks.next()
+                                obj.put(k, item.opt(k))
+                            }
+                        }
+                    }
+                    else -> {
+                        val s = item?.toString()?.trim().orEmpty()
+                        val m = Regex("""^([A-Za-zА-Яа-я0-9]+)\s*(?:->|→|[-:=])\s*(.+)$""").find(s)
+                        if (m != null) {
+                            obj.put(m.groupValues[1].trim(), m.groupValues[2].trim())
+                        } else if (i in leftOptions.indices && s.isNotBlank()) {
+                            obj.put(leftOptions[i].id, s)
+                        }
+                    }
+                }
+            }
+            return obj.takeIf { it.length() > 0 }
+        }
+        is String -> {
+            val t = raw.trim()
+            if (t.isBlank()) return null
+            if (t.startsWith("{")) return runCatching { JSONObject(t) }.getOrNull()
+            if (t.startsWith("[")) return runCatching { JSONArray(t) }.getOrNull()?.let { toMatchObject(it, leftOptions) }
+            val obj = JSONObject()
+            t.split(Regex("[,;\n]+")).forEach { part ->
+                val m = Regex("""^([A-Za-zА-Яа-я0-9]+)\s*(?:->|→|[-:=])\s*(.+)$""").find(part.trim())
+                if (m != null) obj.put(m.groupValues[1].trim(), m.groupValues[2].trim())
+            }
+            return obj.takeIf { it.length() > 0 }
+        }
+        else -> return null
+    }
+}
+
+private fun parseFlexibleNumber(raw: String): Double? {
+    var text = raw.trim()
+        .replace('−', '-')
+        .replace('–', '-')
+        .replace('\u00A0', ' ')
+        .replace(',', '.')
+    if (text.isBlank()) return null
+    text = text.replace(Regex("""^[A-Za-zА-Яа-я]+\s*=\s*"""), "").trim()
+    val frac = Regex("""^(-?\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)$""").find(text)
+    if (frac != null) {
+        val num = frac.groupValues[1].toDoubleOrNull()
+        val den = frac.groupValues[2].toDoubleOrNull()
+        if (num != null && den != null && den != 0.0) return num / den
+    }
+    val compact = text.replace(" ", "")
+    compact.toDoubleOrNull()?.let { return it }
+    val numMatch = Regex("""-?\d+(?:\.\d+)?""").find(compact)
+    return numMatch?.value?.toDoubleOrNull()
 }
 
 private fun rawToString(raw: Any?): String = when (raw) {
@@ -797,33 +887,54 @@ private fun rawToString(raw: Any?): String = when (raw) {
     else -> raw.toString()
 }
 
+private fun normalizeOptionText(value: String): String =
+    value.trim()
+        .replace('\u00A0', ' ')
+        .replace('−', '-')
+        .replace('–', '-')
+        .replace(Regex("""\s+"""), " ")
+
 private fun resolveOption(raw: Any?, options: List<CdzOption>): CdzOption? {
     if (raw == null || raw == JSONObject.NULL || options.isEmpty()) return null
-    if (raw is Number) {
-        val idx = raw.toInt() - 1
-        if (idx in options.indices) return options[idx]
+    val rawText = if (raw is Number) {
+        val d = raw.toDouble()
+        if (d % 1.0 == 0.0) raw.toLong().toString() else raw.toString()
+    } else {
+        raw.toString()
     }
-    val token = raw.toString().trim()
+    val token = normalizeOptionText(rawText)
     if (token.isBlank()) return null
 
     // Точный ID
     options.firstOrNull { it.id == token }?.let { return it }
 
-    // Буква ("a", "b", "a)", "а", "б")
+    // Сначала проверяем совпадение по тексту варианта (чтобы число "2" в вариантах "2", "5", "10" выбрало "2", а не 2-й элемент)
+    options.firstOrNull { normalizeOptionText(it.label()).equals(token, ignoreCase = true) }?.let { return it }
+    options.firstOrNull { normalizeOptionText(it.description).equals(token, ignoreCase = true) }?.let { return it }
+
+    // Буква ("a", "b", "a)", "а", "б") или ведущий маркер ("a) текст", "1. текст")
     val cleanToken = token.trimEnd(')', '.', ':').trim().lowercase()
     letterToIndex(cleanToken)?.let { idx ->
         if (idx in options.indices) return options[idx]
     }
+    val prefixMatch = Regex("""^([A-Za-zА-Яа-я]|\d+)[).:]\s*(.+)$""").find(token)
+    if (prefixMatch != null) {
+        val marker = prefixMatch.groupValues[1].lowercase()
+        val body = normalizeOptionText(prefixMatch.groupValues[2])
+        options.firstOrNull { normalizeOptionText(it.label()).equals(body, ignoreCase = true) }?.let { return it }
+        letterToIndex(marker)?.let { idx -> if (idx in options.indices) return options[idx] }
+        marker.toIntOrNull()?.let { n -> if (n - 1 in options.indices) return options[n - 1] }
+    }
 
-    // 1-based число строкой ("1", "2")
+    // 1-based число или буква без префикса
+    if (raw is Number) {
+        val idx = raw.toInt() - 1
+        if (idx in options.indices) return options[idx]
+    }
     cleanToken.toIntOrNull()?.let { n ->
         val idx = n - 1
         if (idx in options.indices) return options[idx]
     }
-
-    // Совпадение по тексту варианта (регистронезависимо)
-    options.firstOrNull { it.label().trim().equals(token, ignoreCase = true) }?.let { return it }
-    options.firstOrNull { it.description.trim().equals(token, ignoreCase = true) }?.let { return it }
 
     return null
 }
@@ -876,14 +987,69 @@ private fun letterToIndex(token: String): Int? {
 }
 
 private fun optionDesc(opt: CdzOption): String {
-    val l = opt.label()
-    val d = opt.description
+    val l = toAsciiMathScripts(opt.label())
+    val d = toAsciiMathScripts(opt.description)
     return when {
         l.isNotBlank() -> l
         d.isNotBlank() -> "[Фото: $d]"
         opt.imageUrl.isNotBlank() -> "[Фото]"
         else -> "(пусто)"
     }
+}
+
+private val unicodeSuperscriptToAscii = mapOf(
+    '⁰' to '0', '¹' to '1', '²' to '2', '³' to '3', '⁴' to '4',
+    '⁵' to '5', '⁶' to '6', '⁷' to '7', '⁸' to '8', '⁹' to '9',
+    '⁺' to '+', '⁻' to '-', '⁼' to '=', '⁽' to '(', '⁾' to ')',
+    'ᵃ' to 'a', 'ᵇ' to 'b', 'ᶜ' to 'c', 'ᵈ' to 'd', 'ᵉ' to 'e',
+    'ᶠ' to 'f', 'ᵍ' to 'g', 'ʰ' to 'h', 'ⁱ' to 'i', 'ʲ' to 'j',
+    'ᵏ' to 'k', 'ˡ' to 'l', 'ᵐ' to 'm', 'ⁿ' to 'n', 'ᵒ' to 'o',
+    'ᵖ' to 'p', 'ʳ' to 'r', 'ˢ' to 's', 'ᵗ' to 't', 'ᵘ' to 'u',
+    'ᵛ' to 'v', 'ʷ' to 'w', 'ˣ' to 'x', 'ʸ' to 'y', 'ᶻ' to 'z',
+)
+
+private val unicodeSubscriptToAscii = mapOf(
+    '₀' to '0', '₁' to '1', '₂' to '2', '₃' to '3', '₄' to '4',
+    '₅' to '5', '₆' to '6', '₇' to '7', '₈' to '8', '₉' to '9',
+    '₊' to '+', '₋' to '-', '₌' to '=', '₍' to '(', '₎' to ')',
+    'ₐ' to 'a', 'ₑ' to 'e', 'ₕ' to 'h', 'ᵢ' to 'i', 'ⱼ' to 'j',
+    'ₖ' to 'k', 'ₗ' to 'l', 'ₘ' to 'm', 'ₙ' to 'n', 'ₒ' to 'o',
+    'ₚ' to 'p', 'ᵣ' to 'r', 'ₛ' to 's', 'ₜ' to 't', 'ᵤ' to 'u',
+    'ᵥ' to 'v', 'ₓ' to 'x',
+)
+
+private fun toAsciiMathScripts(text: String): String {
+    if (text.isEmpty()) return text
+    val out = StringBuilder(text.length)
+    var i = 0
+    while (i < text.length) {
+        val ch = text[i]
+        when {
+            ch in unicodeSuperscriptToAscii -> {
+                val group = StringBuilder()
+                while (i < text.length && text[i] in unicodeSuperscriptToAscii) {
+                    group.append(unicodeSuperscriptToAscii[text[i]])
+                    i++
+                }
+                out.append('^')
+                if (group.length == 1) out.append(group) else out.append('{').append(group).append('}')
+            }
+            ch in unicodeSubscriptToAscii -> {
+                val group = StringBuilder()
+                while (i < text.length && text[i] in unicodeSubscriptToAscii) {
+                    group.append(unicodeSubscriptToAscii[text[i]])
+                    i++
+                }
+                out.append('_')
+                if (group.length == 1) out.append(group) else out.append('{').append(group).append('}')
+            }
+            else -> {
+                out.append(ch)
+                i++
+            }
+        }
+    }
+    return out.toString()
 }
 
 private fun shortTypeHint(type: String): String = when (type) {
@@ -970,8 +1136,15 @@ private fun extractBlockTextParts(
         return
     }
     if (type.startsWith("content/math") || atomic == "math") {
-        val math = parseMathContent(block.optString("content").ifBlank { block.optString("text") })
+        val math = parseMathContent(block.optString("content").ifBlank { block.optString("text") }, asciiScripts = true)
         if (math.isNotBlank()) out += math
+        return
+    }
+    if (type == "content/table" || block.has("table")) {
+        block.optJSONObject("table")?.let { tbl ->
+            val formatted = formatTableForPrompt(tbl)
+            if (formatted.isNotBlank()) out += formatted
+        }
         return
     }
 
@@ -1022,3 +1195,55 @@ private fun injectGapMarkers(
     }
     return out.toString()
 }
+
+private fun formatTableForPrompt(table: JSONObject): String {
+    val cells = table.optJSONObject("cells") ?: return ""
+    var rows = table.optInt("rows", 0)
+    var cols = table.optInt("columns", 0)
+    val rowKeys = cells.keys()
+    while (rowKeys.hasNext()) {
+        val rk = rowKeys.next()
+        val r = rk.toIntOrNull() ?: continue
+        rows = maxOf(rows, r + 1)
+        val rowObj = cells.optJSONObject(rk) ?: continue
+        val colKeys = rowObj.keys()
+        while (colKeys.hasNext()) {
+            val c = colKeys.next().toIntOrNull() ?: continue
+            cols = maxOf(cols, c + 1)
+        }
+    }
+    if (rows <= 0 || cols <= 0) return ""
+    val lines = mutableListOf<String>()
+    for (r in 0 until rows) {
+        val rowObj = cells.optJSONObject(r.toString())
+        val rowVals = (0 until cols).map { c ->
+            extractTableCellText(rowObj?.opt(c.toString()))
+        }
+        if (rowVals.any { it.isNotBlank() }) {
+            lines += "| " + rowVals.joinToString(" | ") + " |"
+        }
+    }
+    return lines.joinToString("\n")
+}
+
+private fun extractTableCellText(value: Any?): String = when (value) {
+    null, JSONObject.NULL -> ""
+    is JSONArray -> (0 until value.length())
+        .mapNotNull { idx -> extractTableCellText(value.opt(idx)).takeIf { it.isNotBlank() } }
+        .joinToString(" ")
+    is JSONObject -> {
+        val t = value.optString("type").trim()
+        val a = value.optString("atomic_type").trim()
+        if (t.startsWith("content/math") || a == "math") {
+            parseMathContent(value.optString("content").ifBlank { value.optString("text") }, asciiScripts = true)
+        } else {
+            val contentArr = value.optJSONArray("content")
+            if (contentArr != null && contentArr.length() > 0) {
+                extractTableCellText(contentArr).ifBlank { extractTableCellText(value.opt("text")) }
+            } else {
+                extractTableCellText(value.opt("text"))
+            }
+        }
+    }
+    else -> value.toString()
+}.replace(Regex("""\s+"""), " ").trim()

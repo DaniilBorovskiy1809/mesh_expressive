@@ -92,22 +92,24 @@ object MarksNotificationManager {
 
         if (intervalMin < 15) {
             // Для частых интервалов (1-14 мин) используем только AlarmManager
-            scheduler?.cancel(JOB_ID)
-            alarmMgr?.setAndAllowWhileIdle(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime() + intervalMs,
-                alarmIntent
-            )
+            runCatching { scheduler?.cancel(JOB_ID) }
+            runCatching {
+                alarmMgr?.setAndAllowWhileIdle(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime() + intervalMs,
+                    alarmIntent
+                )
+            }
         } else {
             // Для 15+ мин используем только JobScheduler, чтобы не дублировать вызовы
-            alarmMgr?.cancel(alarmIntent)
+            runCatching { alarmMgr?.cancel(alarmIntent) }
             val component = ComponentName(context, MarksSyncJobService::class.java)
             val jobInfo = JobInfo.Builder(JOB_ID, component)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPeriodic(intervalMs)
                 .setPersisted(true)
                 .build()
-            scheduler?.schedule(jobInfo)
+            runCatching { scheduler?.schedule(jobInfo) }
         }
     }
 

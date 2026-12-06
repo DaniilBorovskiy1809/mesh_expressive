@@ -208,9 +208,13 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                     setSupportMultipleWindows(true)
                                     javaScriptCanOpenWindowsAutomatically = true
                                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                                    userAgentString = settings.userAgentString
-                                        .replace("; wv", "")
-                                        .replace("wv)", ")")
+                                    userAgentString = if (targetUrl.contains("gosuslugi.ru") || viewModel.sessionManager.getActiveRegion().isGosuslugiProvider) {
+                                        "mp_gosuslugi_android_school/5.3.0.486"
+                                    } else {
+                                        settings.userAgentString
+                                            .replace("; wv", "")
+                                            .replace("wv)", ")")
+                                    }
                                 }
 
                                 // Setup cookies strictly matching official LessonMaterial WebView
@@ -246,6 +250,21 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
 
                                 val activeRegion = viewModel.sessionManager.getActiveRegion()
                                 val cookieOps = mutableListOf<Pair<String, String>>()
+                                val epguSession = viewModel.sessionManager.epguSessionId?.trim().orEmpty()
+                                val epguToken = viewModel.sessionManager.epguAccessToken?.trim().orEmpty()
+                                val epguUser = viewModel.sessionManager.epguUserId?.trim().orEmpty()
+                                if (epguSession.isNotBlank() || epguToken.isNotBlank() || epguUser.isNotBlank()) {
+                                    val epguBaseUrl = "https://www.gosuslugi.ru"
+                                    if (epguSession.isNotBlank()) {
+                                        cookieOps.add(epguBaseUrl to "sp_session=$epguSession; Domain=.gosuslugi.ru; Path=/; Secure")
+                                    }
+                                    if (epguToken.isNotBlank()) {
+                                        cookieOps.add(epguBaseUrl to "acc_t=$epguToken; Domain=.gosuslugi.ru; Path=/; Secure")
+                                    }
+                                    if (epguUser.isNotBlank()) {
+                                        cookieOps.add(epguBaseUrl to "u=$epguUser; Domain=.gosuslugi.ru; Path=/; Secure")
+                                    }
+                                }
                                 if (token.isNotBlank()) {
                                     val rolePair = if (activeRegion.isCollege) "2:32" else "2:1"
                                     val cookieTargets = listOf(

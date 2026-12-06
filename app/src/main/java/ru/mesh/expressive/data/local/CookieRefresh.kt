@@ -94,33 +94,38 @@ object CookieRefresh {
 
     fun refresh(jar: Map<String, String>): Result? {
         if (jar.isEmpty()) return null
-        val cookies = LinkedHashMap(jar)
-        val old = cookies["aupd_token"]
-        if (old.isNullOrBlank()) return null
-        Log.d(TAG, "cookie refresh started (${cookies.size} cookies)")
+        return try {
+            val cookies = LinkedHashMap(jar)
+            val old = cookies["aupd_token"]
+            if (old.isNullOrBlank()) return null
+            Log.d(TAG, "cookie refresh started (${cookies.size} cookies)")
 
-        var response = get("$SCHOOL/v3/auth/sudir/login", "$SCHOOL/", cookies)
-        val oauth = response.location?.let { resolve(response.url, it) }
-            ?: oauthUrlFromHtml(response.body)
-            ?: run {
-                Log.d(TAG, "cookie refresh: no OAuth entry")
+            var response = get("$SCHOOL/v3/auth/sudir/login", "$SCHOOL/", cookies)
+            val oauth = response.location?.let { resolve(response.url, it) }
+                ?: oauthUrlFromHtml(response.body)
+                ?: run {
+                    Log.d(TAG, "cookie refresh: no OAuth entry")
+                    return null
+                }
+
+            response = get(oauth, "$SCHOOL/", cookies)
+            val callback = response.location?.let { resolve(response.url, it) } ?: return null
+            if (!isCallbackUrl(callback)) {
+                Log.d(TAG, "cookie refresh: OAuth did not reach callback")
                 return null
             }
 
-        response = get(oauth, "$SCHOOL/", cookies)
-        val callback = response.location?.let { resolve(response.url, it) } ?: return null
-        if (!isCallbackUrl(callback)) {
-            Log.d(TAG, "cookie refresh: OAuth did not reach callback")
-            return null
+            get(callback, oauth, cookies)
+            val fresh = cookies["aupd_token"]?.takeIf { it.isNotBlank() && it != old } ?: run {
+                Log.d(TAG, "cookie refresh: aupd_token was not rotated")
+                return null
+            }
+            Log.d(TAG, "cookie refresh: token renewed")
+            Result(fresh, cookies)
+        } catch (e: Exception) {
+            Log.d(TAG, "cookie refresh failed: ${e.message}")
+            null
         }
-
-        get(callback, oauth, cookies)
-        val fresh = cookies["aupd_token"]?.takeIf { it.isNotBlank() && it != old } ?: run {
-            Log.d(TAG, "cookie refresh: aupd_token was not rotated")
-            return null
-        }
-        Log.d(TAG, "cookie refresh: token renewed")
-        return Result(fresh, cookies)
     }
 
     private class Http(val url: String, val location: String?, val body: String)

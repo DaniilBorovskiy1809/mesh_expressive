@@ -426,7 +426,7 @@ fun parseOptions(answer: JSONObject): List<CdzOption> {
  * Показываем её человеческим текстом: убираем группирующие скобки, а `_`/`^`
  * превращаем в Unicode-индексы. Это нужно и в условии, и в вариантах ответа.
  */
-fun parseMathContent(raw: String?): String {
+fun parseMathContent(raw: String?, asciiScripts: Boolean = false): String {
     var text = raw?.trim().orEmpty()
     if (text.isBlank()) return ""
 
@@ -437,10 +437,15 @@ fun parseMathContent(raw: String?): String {
         }
     }
     text = Regex("""\\sqrt\s*\{([^{}]*)\}""").replace(text) { "√(${it.groupValues[1]})" }
-    val wrapper = Regex("""\\(?:text|mathrm|mathbf|mathit|operatorname|ce|pu)\s*\{([^{}]*)\}""")
+    val wrapper = Regex(
+        """\\(?:text|textrm|textbf|textit|mathrm|mathbf|mathit|mathsf|mathcal|operatorname|ce|pu|overline|underline|vec|hat|bar|widetilde)\s*\{([^{}]*)\}"""
+    )
     repeat(3) { text = wrapper.replace(text) { it.groupValues[1] } }
 
     text = text
+        .replace(Regex("""\\(?:qquad|quad)\b"""), " ")
+        .replace(Regex("""\\(?:limits|nolimits|displaystyle|textstyle|scriptstyle|scriptscriptstyle)\b"""), "")
+        .replace(Regex("""\\(?:left|right)\."""), "")
         .replace(Regex("""\\(?:left|right|big|Big|bigg|Bigg)\b"""), "")
         .replace(Regex("""\\[,;!]"""), " ")
         .replace("\\ ", " ")
@@ -474,7 +479,15 @@ fun parseMathContent(raw: String?): String {
                 body = next.toString()
                 end = index + 2
             }
-            out.append(mathScript(body, superscript))
+            if (asciiScripts) {
+                val cleanBody = body.trim()
+                if (cleanBody.isNotEmpty()) {
+                    out.append(if (superscript) '^' else '_')
+                    if (cleanBody.length == 1) out.append(cleanBody) else out.append('{').append(cleanBody).append('}')
+                }
+            } else {
+                out.append(mathScript(body, superscript))
+            }
             index = end
         } else if (char == '{' || char == '}') {
             index++
@@ -605,11 +618,9 @@ fun parseTable(answer: JSONObject): CdzTable? {
     val table = findTable(answer) ?: return null
     val declaredRows = table.optInt("rows", 0)
     val declaredColumns = table.optInt("columns", 0)
-    if (declaredRows <= 0 || declaredColumns <= 0) return null
     val rawCells = table.optJSONObject("cells") ?: return null
 
-    // Иногда `rows`/`columns` меньше фактической сетки. Берём максимум,
-    // иначе нижняя строка с полями ввода просто исчезает.
+    // Иногда `rows`/`columns` меньше фактической сетки или равны 0. Берём максимум из cells.
     var rows = declaredRows
     var columns = declaredColumns
     val rowKeys = rawCells.keys()
@@ -624,6 +635,7 @@ fun parseTable(answer: JSONObject): CdzTable? {
             columns = maxOf(columns, column + 1)
         }
     }
+    if (rows <= 0 || columns <= 0) return null
 
     val cells = linkedMapOf<Pair<Int, Int>, String>()
     for (row in 0 until rows) {
@@ -930,7 +942,13 @@ private fun cellText(value: Any?): String = when (value) {
         if (type.startsWith("content/math") || atomic == "math") {
             parseMathContent(value.optString("content").ifBlank { value.optString("text") })
         } else {
-            cellText(value.opt("text"))
+            val contentArr = value.optJSONArray("content")
+            if (contentArr != null && contentArr.length() > 0) {
+                val fromContent = cellText(contentArr)
+                fromContent.ifBlank { cellText(value.opt("text")) }
+            } else {
+                cellText(value.opt("text"))
+            }
         }
     }
     is String -> value

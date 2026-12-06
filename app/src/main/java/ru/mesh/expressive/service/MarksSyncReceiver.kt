@@ -18,6 +18,7 @@ class MarksSyncReceiver : BroadcastReceiver() {
             try {
                 MarksNotificationManager.pollNotificationsSearch(context.applicationContext, sessionManager)
                 MarksNotificationManager.schedulePeriodicSync(context.applicationContext, sessionManager)
+            } catch (_: Throwable) {
             } finally {
                 pendingResult.finish()
             }

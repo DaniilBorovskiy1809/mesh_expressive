@@ -6011,30 +6011,31 @@ class MeshRepository(val sessionManager: SessionManager) {
         materialUuid: String? = null,
         lessonId: Long? = null
     ): String = withContext(Dispatchers.IO) {
-        if (RegionRegistry.currentRegion.isGosuslugiProvider && rawUrl.startsWith("http")) {
-            val mdmId = sessionManager.epguMdmId?.takeIf { it.isNotBlank() }
-            if (mdmId != null) {
-                val isParent = sessionManager.epguRole == "PARENT"
-                val oidLong = sessionManager.epguUserId?.toLongOrNull()
-                val studentOid = _studentProfile.value.contingentGuid.toLongOrNull() ?: oidLong
-                val kidId = _studentProfile.value.personId.takeIf { it > 0L }
-                val extResp = runCatching {
-                    executeGosuslugiWithRefresh {
-                        gosuslugiApi.getMarketplaceExtLink(
-                            ru.mesh.expressive.data.remote.EpguMarketplaceExtLinkRequest(
-                                parentOid = if (isParent) oidLong else null,
-                                studentOid = if (!isParent) studentOid else null,
-                                kidId = kidId,
-                                mdmId = mdmId,
-                                externalLink = rawUrl,
-                                hasAgreement = true
-                            )
+        if ((RegionRegistry.currentRegion.isGosuslugiProvider || rawUrl.contains("gosuslugi.ru")) &&
+            rawUrl.startsWith("http") &&
+            !sessionManager.epguSessionId.isNullOrBlank()
+        ) {
+            val mdmId = sessionManager.epguMdmId.orEmpty()
+            val isParent = sessionManager.epguRole == "PARENT"
+            val oidLong = sessionManager.epguUserId?.toLongOrNull()
+            val studentOid = _studentProfile.value.contingentGuid.toLongOrNull() ?: oidLong
+            val kidId = _studentProfile.value.personId.takeIf { it > 0L }
+            val extResp = runCatching {
+                executeGosuslugiWithRefresh {
+                    gosuslugiApi.getMarketplaceExtLink(
+                        ru.mesh.expressive.data.remote.EpguMarketplaceExtLinkRequest(
+                            parentOid = if (isParent && studentOid == null) oidLong else null,
+                            studentOid = studentOid,
+                            kidId = kidId,
+                            mdmId = mdmId,
+                            externalLink = rawUrl,
+                            hasAgreement = true
                         )
-                    }
-                }.getOrNull()
-                val signed = extResp?.body()?.externalLink?.takeIf { it.isNotBlank() }
-                if (signed != null) return@withContext signed
-            }
+                    )
+                }
+            }.getOrNull()
+            val signed = extResp?.body()?.externalLink?.takeIf { it.isNotBlank() }
+            if (signed != null) return@withContext signed
         }
         if (!RegionRegistry.currentRegion.isGosuslugiProvider) {
             val token = sessionManager.authToken?.removePrefix("Bearer ")?.trim().orEmpty()

@@ -681,6 +681,9 @@ class MeshMainViewModel(
                 } else {
                     _semesterAcademicRanks.value = list
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isSubjectRankLoading.value = false
             }
@@ -703,6 +706,9 @@ class MeshMainViewModel(
                 val targetDate = if (_ratingPeriodMode.value == RatingPeriodMode.SEMESTER) resolveSemesterTargetDate() else null
                 val list = repository.fetchSubjectClassRank(subjectId, subjName, targetDate)
                 _subjectAcademicRanks.value = list
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isSubjectRankLoading.value = false
             }
@@ -721,6 +727,9 @@ class MeshMainViewModel(
             try {
                 val items = repository.fetchMyPersonalRewards()
                 _customFeedItems.value = items
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isFeedLoading.value = false
             }
@@ -736,6 +745,9 @@ class MeshMainViewModel(
                 val combined = (received + sent).distinctBy { it.profileRewardId.takeIf { id -> id > 0 } ?: it.id }
                     .sortedByDescending { it.purchasedAt.orEmpty() }
                 _customFeedItems.value = combined
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isFeedLoading.value = false
             }
@@ -2274,7 +2286,7 @@ class MeshMainViewModel(
                     repository.fetchWorkbookOverview(forceRefresh = force)
                 }
                 launch {
-                    repository.refreshEventsFeed()
+                    runCatching { repository.refreshEventsFeed() }
                 }
             } catch (_: Exception) {
             } finally {
@@ -3046,12 +3058,20 @@ class MeshMainViewModel(
         lastTestLessonId = lessonId
         viewModelScope.launch {
             val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid, lessonId)
-            cdzSolveNonce += 1
-            _activeCdzSolve.value = CdzSolveLaunch(
-                url = resolvedUrl.ifBlank { url },
-                title = title,
-                nonce = cdzSolveNonce
-            )
+            val effectiveUrl = resolvedUrl.ifBlank { url }
+            val isChallenge = effectiveUrl.contains("/exam/challenge/")
+            val isFizikon = ru.mesh.expressive.data.repository.CdzFizikonClient.isFizikonUrl(effectiveUrl)
+            if (effectiveUrl.contains("gosuslugi.ru") && !isChallenge && !isFizikon) {
+                _activeTestExecutionTitle.value = title
+                _activeTestExecutionUrl.value = effectiveUrl
+            } else {
+                cdzSolveNonce += 1
+                _activeCdzSolve.value = CdzSolveLaunch(
+                    url = effectiveUrl,
+                    title = title,
+                    nonce = cdzSolveNonce
+                )
+            }
         }
     }
 
@@ -3299,6 +3319,9 @@ class MeshMainViewModel(
         _isExamsLoading.value = true
         try {
             repository.refreshExams()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
         } finally {
             _isExamsLoading.value = false
         }
@@ -3310,6 +3333,9 @@ class MeshMainViewModel(
             _selectedPrepExamDetail.value = null
             try {
                 _selectedPrepExamDetail.value = repository.fetchExamTasks(examId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isPrepDetailLoading.value = false
             }
@@ -3327,6 +3353,9 @@ class MeshMainViewModel(
             _selectedTaskMaterials.value = null
             try {
                 _selectedTaskMaterials.value = repository.fetchTaskMaterials(examId, taskId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isTaskMaterialsLoading.value = false
             }
@@ -3358,6 +3387,9 @@ class MeshMainViewModel(
             _selectedPortfolioDetail.value = null
             try {
                 _selectedPortfolioDetail.value = repository.fetchPortfolioItemDetail(entityType, id)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isPortfolioDetailLoading.value = false
             }
@@ -3412,6 +3444,9 @@ class MeshMainViewModel(
                         android.widget.Toast.makeText(context, result.message, android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isAttestationPdfDownloading.value = false
             }

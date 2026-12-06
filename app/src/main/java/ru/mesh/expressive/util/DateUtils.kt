@@ -187,11 +187,14 @@ object DateUtils {
                 StudyPeriodOption("sem_1", "1 полугодие", "1 полуг.", "$startYear-09-01", "$startYear-12-31", false),
                 StudyPeriodOption("sem_2", "2 полугодие", "2 полуг.", "$nextYear-01-01", "$nextYear-06-30", false)
             )
-            "TRIMESTERS" -> listOf(
-                StudyPeriodOption("trim_1", "1 триместр", "1 трим.", "$startYear-09-01", "$startYear-11-20", false),
-                StudyPeriodOption("trim_2", "2 триместр", "2 трим.", "$startYear-11-21", "$nextYear-02-20", false),
-                StudyPeriodOption("trim_3", "3 триместр", "3 трим.", "$nextYear-02-21", "$nextYear-05-31", false)
-            )
+            "TRIMESTERS" -> {
+                val febEndDay = java.time.YearMonth.of(nextYear, 2).lengthOfMonth()
+                listOf(
+                    StudyPeriodOption("trim_1", "1 триместр", "1 трим.", "$startYear-09-01", "$startYear-11-30", false),
+                    StudyPeriodOption("trim_2", "2 триместр", "2 трим.", "$startYear-12-01", "$nextYear-02-$febEndDay", false),
+                    StudyPeriodOption("trim_3", "3 триместр", "3 трим.", "$nextYear-03-01", "$nextYear-05-31", false)
+                )
+            }
             "MODULES" -> listOf(
                 StudyPeriodOption("mod_1", "1 модуль", "1 мод.", "$startYear-09-01", "$startYear-10-04", false),
                 StudyPeriodOption("mod_2", "2 модуль", "2 мод.", "$startYear-10-12", "$startYear-11-15", false),
