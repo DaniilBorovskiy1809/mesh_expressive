@@ -2805,7 +2805,15 @@ class MeshMainViewModel(
     private val _busyWorkId = MutableStateFlow<String?>(null)
     val busyWorkId: StateFlow<String?> = _busyWorkId.asStateFlow()
 
-    private var isGamificationWorkWebView = false
+    private var isGamificationWorkActive = false
+
+    private fun refreshGamificationWorksIfNeeded() {
+        if (!isGamificationWorkActive) return
+        isGamificationWorkActive = false
+        viewModelScope.launch {
+            repository.refreshGamificationWorks()
+        }
+    }
 
     fun refreshMealsMenu() {
         viewModelScope.launch {
@@ -3034,6 +3042,7 @@ class MeshMainViewModel(
     fun closeCdzResult() {
         lastResultLaunchArgs = null
         _cdzResultState.value = CdzResultUiState()
+        refreshGamificationWorksIfNeeded()
     }
 
     fun openTestExecution(
@@ -3043,14 +3052,15 @@ class MeshMainViewModel(
         materialUuid: String? = null,
         lessonId: Long? = null,
         typeName: String? = null,
+        fromGamificationWork: Boolean = false,
     ) {
         closeLessonDetails()
         closeHomeworkDetails()
+        isGamificationWorkActive = fromGamificationWork
         if (CdzResultUrl.isResultUrl(url)) {
             openCdzResult(url, title)
             return
         }
-        isGamificationWorkWebView = false
         lastTestRawUrl = url
         lastTestTitle = title
         lastTestHomeworkEntryId = homeworkEntryId
@@ -3093,7 +3103,7 @@ class MeshMainViewModel(
             openCdzResult(url, title)
             return
         }
-        isGamificationWorkWebView = false
+        isGamificationWorkActive = false
         lastTestRawUrl = url
         lastTestTitle = title
         lastTestHomeworkEntryId = homeworkEntryId
@@ -3117,7 +3127,7 @@ class MeshMainViewModel(
             openCdzResult(url, title)
             return
         }
-        isGamificationWorkWebView = false
+        isGamificationWorkActive = false
         lastTestRawUrl = url
         lastTestTitle = title
         lastTestHomeworkEntryId = homeworkEntryId
@@ -3132,11 +3142,12 @@ class MeshMainViewModel(
 
     fun closeCdzSolve() {
         _activeCdzSolve.value = null
+        refreshGamificationWorksIfNeeded()
     }
 
     fun refreshTestExecution(): Boolean {
         val rawUrl = lastTestRawUrl ?: return false
-        if (isGamificationWorkWebView) return false
+        if (isGamificationWorkActive) return false
         viewModelScope.launch {
             val resolvedUrl = repository.resolveTestLaunchUrl(
                 rawUrl = rawUrl,
@@ -3156,9 +3167,11 @@ class MeshMainViewModel(
             val result = repository.launchGamificationWork(work)
             _busyWorkId.value = null
             result.onSuccess { url ->
-                isGamificationWorkWebView = true
-                _activeTestExecutionTitle.value = work.title.ifBlank { "Задание за звезды" }
-                _activeTestExecutionUrl.value = url
+                openTestExecution(
+                    url = url,
+                    title = work.title.ifBlank { "Задание за звезды" },
+                    fromGamificationWork = true,
+                )
             }.onFailure { err ->
                 onError(err.message ?: "Не удалось открыть задание. Попробуй позже")
             }
@@ -3180,15 +3193,9 @@ class MeshMainViewModel(
     }
 
     fun closeTestExecution() {
-        val shouldRefreshWorks = isGamificationWorkWebView
-        isGamificationWorkWebView = false
         _activeTestExecutionUrl.value = null
         _activeTestExecutionTitle.value = null
-        if (shouldRefreshWorks) {
-            viewModelScope.launch {
-                repository.refreshGamificationWorks()
-            }
-        }
+        refreshGamificationWorksIfNeeded()
     }
 
     private val _isDownloadingFile = MutableStateFlow(false)
