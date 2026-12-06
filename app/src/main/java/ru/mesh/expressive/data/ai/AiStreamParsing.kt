@@ -4,6 +4,20 @@ import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.annotations.SerializedName
+
+/** Один SSE-чанк `chat.completion.chunk`. */
+data class AiChatStreamChunk(
+    @SerializedName("choices") val choices: List<AiChatStreamChoice> = emptyList(),
+    @SerializedName("error") val error: AiApiError? = null,
+)
+
+data class AiChatStreamChoice(
+    @SerializedName("delta") val delta: AiChatMessageResponse? = null,
+    @SerializedName("message") val message: AiChatMessageResponse? = null,
+    @SerializedName("text") val text: String? = null,
+    @SerializedName("finish_reason") val finishReason: String? = null,
+)
 
 /** Текст потокового чанка: сохраняет пробелы и переводы строк. */
 fun JsonElement?.streamText(): String? {

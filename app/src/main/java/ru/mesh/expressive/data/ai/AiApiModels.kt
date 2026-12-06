@@ -26,19 +26,6 @@ data class AiChatChoice(
     @SerializedName("text") val text: String? = null,
 )
 
-/** Один SSE-чанк `chat.completion.chunk`. */
-data class AiChatStreamChunk(
-    @SerializedName("choices") val choices: List<AiChatStreamChoice> = emptyList(),
-    @SerializedName("error") val error: AiApiError? = null,
-)
-
-data class AiChatStreamChoice(
-    @SerializedName("delta") val delta: AiChatMessageResponse? = null,
-    @SerializedName("message") val message: AiChatMessageResponse? = null,
-    @SerializedName("text") val text: String? = null,
-    @SerializedName("finish_reason") val finishReason: String? = null,
-)
-
 data class AiChatMessageResponse(
     @SerializedName("role") val role: String? = null,
     @SerializedName("content") val content: JsonElement? = null,
