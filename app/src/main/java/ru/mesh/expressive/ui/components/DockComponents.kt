@@ -246,10 +246,13 @@ fun ExpressiveCapsuleDock(
             shadowElevation = if (dockOpacity >= 0.99f) 6.dp else 0.dp,
             border = borderStroke
         ) {
-            BoxWithConstraints {
-                val innerHorizontalPadding = if (tabs.size >= 5) 6.dp else 8.dp
+            BoxWithConstraints(
+                modifier = Modifier.height(62.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val innerHorizontalPadding = 8.dp
                 val slotSpacing = 2.dp
-                val slotMinWidth = if (tabs.size >= 5) 38.dp else 48.dp
+                val slotMinWidth = if (tabs.size >= 5) 34.dp else 48.dp
                 val unselectedCount = (tabs.size - 1).coerceAtLeast(0)
                 val totalGaps = slotSpacing * unselectedCount
                 val maxSelectedWidth = (maxWidth - innerHorizontalPadding * 2 - totalGaps - slotMinWidth * unselectedCount)
@@ -282,7 +285,7 @@ fun ExpressiveCapsuleDock(
                             animationSpec = effectColorSpring,
                             label = "capsuleContentColor_${tab.name}"
                         )
-                        val targetHorizontalPadding = if (tabs.size >= 5) 11.dp else 14.dp
+                        val targetHorizontalPadding = if (tabs.size >= 5) 9.dp else 14.dp
                         val horizontalPadding by animateDpAsState(
                             targetValue = if (isSelected) targetHorizontalPadding else 0.dp,
                             animationSpec = dpSpatialSpring,
@@ -329,7 +332,7 @@ fun ExpressiveCapsuleDock(
                                     imageVector = if (isSelected) activeIcon else inactiveIcon,
                                     contentDescription = label,
                                     tint = contentColor,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(if (tabs.size >= 5) 20.dp else 22.dp)
                                 )
                                 AnimatedVisibility(
                                     visible = isSelected,
@@ -431,6 +434,34 @@ fun CapsuleDockLightPreview() {
             tabs = listOf(MainTab.DASHBOARD, MainTab.SCHEDULE, MainTab.HOMEWORK, MainTab.MARKS),
             onTabSelected = {},
             rightAction = "SEARCH",
+            onRightActionClick = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF121318, widthDp = 360)
+@Composable
+fun CapsuleDockFiveTabs360DarkPreview() {
+    MeshExpressiveTheme(darkTheme = true, accentId = "MONOCHROME") {
+        ExpressiveCapsuleDock(
+            currentTab = MainTab.MARKS,
+            tabs = listOf(MainTab.DASHBOARD, MainTab.SCHEDULE, MainTab.HOMEWORK, MainTab.MARKS, MainTab.RATING),
+            onTabSelected = {},
+            rightAction = "SETTINGS",
+            onRightActionClick = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFFF7F8FC, widthDp = 412)
+@Composable
+fun CapsuleDockFiveTabs412LightPreview() {
+    MeshExpressiveTheme(darkTheme = false, accentId = "MONOCHROME") {
+        ExpressiveCapsuleDock(
+            currentTab = MainTab.RATING,
+            tabs = listOf(MainTab.DASHBOARD, MainTab.SCHEDULE, MainTab.HOMEWORK, MainTab.MARKS, MainTab.RATING),
+            onTabSelected = {},
+            rightAction = "SETTINGS",
             onRightActionClick = {}
         )
     }
