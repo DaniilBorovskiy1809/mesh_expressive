@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import ru.mesh.expressive.data.ai.AiEndpointStore
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.repository.CdzFizikonClient
 import ru.mesh.expressive.data.repository.CdzSolveClient
@@ -84,6 +85,9 @@ class CdzSolveViewModel(
 
     var result by mutableStateOf<CdzSolveResult?>(null)
         private set
+
+    /** Настройки ИИ читаются экраном ЦДЗ для кнопки молнии. */
+    val aiEndpoints = AiEndpointStore(sessionManager)
 
     private var client: CdzSolveClient? = null
     private var fizikonClient: CdzFizikonClient? = null

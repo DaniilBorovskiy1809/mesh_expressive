@@ -2033,6 +2033,20 @@ class MeshRepository(val sessionManager: SessionManager) {
             while (pendingForceRefresh.getAndSet(false)) {
                 fetchRemoteDataInternal(forceRefresh = true)
             }
+            _isOffline.value = false
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // Без сети часть вложенных запросов может выбросить исключение
+            // наружу. Кэш уже загружен, поэтому не роняем приложение, а
+            // показываем офлайн-состояние.
+            _isOffline.value = true
+            runCatching {
+                ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                    "REMOTE_REFRESH",
+                    failure.javaClass.simpleName
+                )
+            }
         } finally {
             isFetchingRemote.set(false)
         }
