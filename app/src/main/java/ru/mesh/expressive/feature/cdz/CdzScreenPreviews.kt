@@ -162,6 +162,7 @@ fun CdzAiAssistantNoImagesPreview() {
                     onPasteScript = {},
                     onClearScript = {},
                     applyingScript = false,
+                    streaming = false,
                     onApplyScript = {},
                     report = null,
                 )
@@ -190,6 +191,7 @@ fun CdzAiAssistantWithImagesPreview() {
                     onPasteScript = {},
                     onClearScript = {},
                     applyingScript = false,
+                    streaming = false,
                     onApplyScript = {},
                     report = CdzAiBatchSaveReport(
                         savedCount = 6,
