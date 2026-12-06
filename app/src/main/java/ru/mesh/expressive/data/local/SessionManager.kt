@@ -111,6 +111,15 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("bypass_vpn_for_network", false)
         set(value) = prefs.edit().putBoolean("bypass_vpn_for_network", value).apply()
 
+    /** OpenAI-совместимые API и их ключи. Хранится в зашифрованных prefs. */
+    var aiEndpointsJson: String?
+        get() = prefs.getString("ai_endpoints_json", null)
+        set(value) {
+            prefs.edit().apply {
+                if (value.isNullOrBlank()) remove("ai_endpoints_json") else putString("ai_endpoints_json", value)
+            }.apply()
+        }
+
     var customRegionUrl: String?
         get() = prefs.getString("custom_region_url", null)
         set(value) {

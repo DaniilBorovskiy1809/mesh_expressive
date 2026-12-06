@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -90,6 +91,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import ru.mesh.expressive.data.repository.AiRepository
 import ru.mesh.expressive.data.repository.CdzSolveClient
 import ru.mesh.expressive.ui.components.AiCopyTasksIcon
 import ru.mesh.expressive.ui.components.ExpressiveIconButton
@@ -133,9 +135,48 @@ fun CdzNativeScreen(
     var aiApplyingScript by remember { mutableStateOf(false) }
     var aiReport by remember(viewModel.attemptId) { mutableStateOf<CdzAiBatchSaveReport?>(null) }
     var aiExportFeedback by remember { mutableStateOf<String?>(null) }
+    val aiEndpoint = remember { viewModel.aiEndpoints.activeReadyEndpoint() }
+    val aiRepository = remember { AiRepository() }
+    var aiSolving by remember { mutableStateOf(false) }
 
     fun resultUrl(attemptId: Long) =
         "${CdzSolveClient.BASE}/exam/challenge/${viewModel.challengeCode}/attempt/$attemptId"
+
+    fun solveWithAi() {
+        val endpoint = aiEndpoint ?: return
+        if (aiSolving || viewModel.busy || viewModel.tasks.isEmpty()) return
+        aiSolving = true
+        coroutineScope.launch {
+            try {
+                val tasks = viewModel.tasks
+                val extracted = collectCdzImages(tasks)
+                val prompt = buildCdzPromptText(
+                    title = title,
+                    tasks = tasks,
+                    mode = CdzPromptMode.SCRIPT,
+                    copiedImagesCount = 0,
+                    failedImageLinks = emptyList(),
+                    imageTagsByTask = extracted.imageTagsByTask,
+                )
+                val aiResult = aiRepository.complete(endpoint, prompt)
+                if (aiResult.isFailure) {
+                    val failure = aiResult.exceptionOrNull()
+                    snackbar.showSnackbar("ИИ: ${failure?.message ?: "ошибка запроса"}")
+                    return@launch
+                }
+                val answer = aiResult.getOrThrow()
+                aiScriptText = answer
+                val report = viewModel.applyAndSaveAiScriptAnswers(answer)
+                aiReport = report
+                aiSheetVisible = true
+                val message = report.fatalError
+                    ?: "ИИ сохранил ${report.savedCount} из ${report.totalAttempted}"
+                snackbar.showSnackbar(message)
+            } finally {
+                aiSolving = false
+            }
+        }
+    }
 
     LaunchedEffect(viewModel.message) {
         val text = viewModel.message ?: return@LaunchedEffect
@@ -167,6 +208,11 @@ fun CdzNativeScreen(
                     showHistory = viewModel.phase != CdzPhase.Loading,
                     showCopyAi = viewModel.phase == CdzPhase.Game && viewModel.tasks.isNotEmpty(),
                     exportingAi = aiPreparingImages && !aiSheetVisible,
+                    showAiSolve = aiEndpoint != null &&
+                        viewModel.phase == CdzPhase.Game &&
+                        viewModel.tasks.isNotEmpty(),
+                    solvingAi = aiSolving,
+                    onAiSolve = ::solveWithAi,
                     hasWallpaper = hasWallpaper,
                     onClose = ::requestClose,
                     onCopyForAi = {
@@ -479,6 +525,9 @@ internal fun CdzHeader(
     showHistory: Boolean,
     showCopyAi: Boolean,
     exportingAi: Boolean = false,
+    showAiSolve: Boolean = false,
+    solvingAi: Boolean = false,
+    onAiSolve: () -> Unit = {},
     applyStatusBarPadding: Boolean = true,
     hasWallpaper: Boolean = false,
     onClose: () -> Unit,
@@ -541,6 +590,19 @@ internal fun CdzHeader(
                     }
                 },
                 actions = {
+                    if (showAiSolve) {
+                        ExpressiveIconButton(
+                            tooltipText = "Решить через ИИ",
+                            enabled = !solvingAi,
+                            onClick = onAiSolve,
+                        ) {
+                            if (solvingAi) {
+                                M3CircularWavyLoader(size = 20.dp)
+                            } else {
+                                Icon(Icons.Rounded.Bolt, contentDescription = "Решить через ИИ")
+                            }
+                        }
+                    }
                     if (showCopyAi) {
                         ExpressiveIconButton(
                             tooltipText = "Копировать задания для ИИ",

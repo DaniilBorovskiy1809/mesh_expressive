@@ -149,8 +149,11 @@ private fun CdzInlineChoiceText(
     onChanged: (JSONObject) -> Unit,
 ) {
     val text = block.optString("text")
-    val spans = remember(block) {
-        parseTextSpans(text, block.optJSONArray("text_styles"))
+    val blockStarts = remember(text, choices) {
+        inlineTextBlockStarts(text.length, choices.map { it.position })
+    }
+    val spans = remember(block, blockStarts) {
+        parseTextSpans(text, block.optJSONArray("text_styles"), blockStarts)
     }
     val haptic = LocalHapticFeedback.current
 

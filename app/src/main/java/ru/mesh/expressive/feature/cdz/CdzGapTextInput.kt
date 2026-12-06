@@ -108,8 +108,13 @@ private fun CdzGapTextBlock(
     entered: Map<String, String>,
 ) {
     val text = block.optString("text")
-    val spans = remember(block) { parseTextSpans(text, block.optJSONArray("text_styles")) }
     val sortedGaps = remember(gaps) { gaps.sortedBy { it.position } }
+    val blockStarts = remember(text, sortedGaps) {
+        inlineTextBlockStarts(text.length, sortedGaps.map { it.position })
+    }
+    val spans = remember(block, blockStarts) {
+        parseTextSpans(text, block.optJSONArray("text_styles"), blockStarts)
+    }
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelMedium

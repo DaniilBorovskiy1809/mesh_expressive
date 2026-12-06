@@ -60,6 +60,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ru.mesh.expressive.data.ai.AiEndpoint
+import ru.mesh.expressive.data.ai.AiEndpointStore
 import ru.mesh.expressive.ui.components.*
 import ru.mesh.expressive.ui.components.searchHighlight
 import ru.mesh.expressive.ui.theme.*
@@ -142,6 +144,11 @@ fun SettingsScreen(
     var showGpaTargetDialog by remember { mutableStateOf(false) }
     var showCustomClubDialog by remember { mutableStateOf(false) }
     var editingClub by remember { mutableStateOf<ru.mesh.expressive.data.model.CustomClubItem?>(null) }
+    val aiStore = remember(viewModel) { AiEndpointStore(viewModel.sessionManager) }
+    var aiConfig by remember { mutableStateOf(aiStore.load()) }
+    var aiEditorVisible by remember { mutableStateOf(false) }
+    var aiEditingEndpoint by remember { mutableStateOf<AiEndpoint?>(null) }
+    var aiDeletingEndpoint by remember { mutableStateOf<AiEndpoint?>(null) }
 
     val wallpaperPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -174,6 +181,7 @@ fun SettingsScreen(
             "GENERAL" to "Общее",
             "APPEARANCE" to "Вид",
             "STUDY" to "Учёба",
+            "AI" to "ИИ",
             "NOTIFICATIONS" to "Уведомления",
             "WIDGETS" to "Виджеты"
         )
@@ -1018,6 +1026,24 @@ fun SettingsScreen(
             )
         } // end WIDGETS
 
+        if (selectedSettingsTab.first == "AI") {
+            aiSettingsItems(
+                config = aiConfig,
+                onAdd = {
+                    aiEditingEndpoint = null
+                    aiEditorVisible = true
+                },
+                onEdit = { endpoint ->
+                    aiEditingEndpoint = endpoint
+                    aiEditorVisible = true
+                },
+                onDelete = { aiDeletingEndpoint = it },
+                onActivate = { endpoint ->
+                    aiConfig = aiStore.setActive(endpoint.id)
+                },
+            )
+        } // end AI
+
         if (selectedSettingsTab.first == "GENERAL") {
         // 6. Section: Синхронизация и обновления
         item {
@@ -1604,6 +1630,28 @@ fun SettingsScreen(
                 }
             },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
+        )
+    }
+
+    if (aiEditorVisible) {
+        AiEndpointEditorDialog(
+            existing = aiEditingEndpoint,
+            onDismiss = { aiEditorVisible = false },
+            onSave = { endpoint ->
+                aiConfig = aiStore.upsert(endpoint)
+                aiEditorVisible = false
+            },
+        )
+    }
+
+    aiDeletingEndpoint?.let { endpoint ->
+        AiEndpointDeleteDialog(
+            endpoint = endpoint,
+            onDismiss = { aiDeletingEndpoint = null },
+            onConfirm = {
+                aiConfig = aiStore.delete(endpoint.id)
+                aiDeletingEndpoint = null
+            },
         )
     }
 }
