@@ -37,7 +37,6 @@ import ru.mesh.expressive.data.repository.CdzResultException
 import ru.mesh.expressive.data.repository.CdzResultRepository
 import ru.mesh.expressive.data.repository.CdzSolveClient
 import ru.mesh.expressive.data.repository.MeshRepository
-import ru.mesh.expressive.data.repository.isCloudKnowledgeMaterial
 import ru.mesh.expressive.data.repository.MoskvenokException
 import ru.mesh.expressive.data.repository.MoskvenokRepository
 import ru.mesh.expressive.data.repository.MoskvenokUiState
@@ -3039,16 +3038,6 @@ class MeshMainViewModel(
             openCdzResult(url, title)
             return
         }
-        if (isCloudKnowledgeMaterial(typeName = typeName, title = title, url = url)) {
-            openCloudKnowledgeInAppBrowser(
-                url = url,
-                title = title,
-                homeworkEntryId = homeworkEntryId,
-                materialUuid = materialUuid,
-                lessonId = lessonId,
-            )
-            return
-        }
         isGamificationWorkWebView = false
         lastTestRawUrl = url
         lastTestTitle = title
@@ -3128,10 +3117,6 @@ class MeshMainViewModel(
     fun refreshTestExecution(): Boolean {
         val rawUrl = lastTestRawUrl ?: return false
         if (isGamificationWorkWebView) return false
-        if (isCloudKnowledgeMaterial(title = lastTestTitle, url = rawUrl)) {
-            _activeTestExecutionUrl.value = rawUrl
-            return true
-        }
         viewModelScope.launch {
             val resolvedUrl = repository.resolveTestLaunchUrl(
                 rawUrl = rawUrl,

@@ -71,115 +71,111 @@ internal fun LazyListScope.aiSettingsItems(
     onDelete: (AiEndpoint) -> Unit,
     onActivate: (AiEndpoint) -> Unit,
 ) {
-    item(key = "ai_header") {
-        SettingsSectionHeader("ИИ")
-    }
-    item(key = "ai_description") {
-        Text(
-            text = "OpenAI-совместимые API для авторешения ЦДЗ. Ключи хранятся " +
-                "в зашифрованных настройках приложения. Текст заданий отправляется " +
-                "на выбранный вами сервер.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 12.dp),
-        )
-    }
+    item(key = "ai_section") {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SettingsSectionHeader("ИИ")
+            Text(
+                text = "OpenAI-совместимые API для авторешения ЦДЗ. Ключи хранятся " +
+                    "в зашифрованных настройках приложения. Текст заданий отправляется " +
+                    "на выбранный вами сервер.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+            )
 
-    val count = config.endpoints.size + 1
-    config.endpoints.forEachIndexed { index, endpoint ->
-        item(key = "ai_${endpoint.id}") {
-            val active = config.activeId == endpoint.id
-            ExpressiveSegmentedCard(index = index, count = count) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AiSettingsIconBadge(active = active)
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = endpoint.name.ifBlank { endpoint.baseUrl },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+            val count = config.endpoints.size + 1
+            config.endpoints.forEachIndexed { index, endpoint ->
+                val active = config.activeId == endpoint.id
+                ExpressiveSegmentedCard(index = index, count = count) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AiSettingsIconBadge(active = active)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = endpoint.name.ifBlank { endpoint.baseUrl },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = endpoint.baseUrl,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (endpoint.model.isBlank()) {
+                                    "Модель не выбрана"
+                                } else {
+                                    "Модель: ${endpoint.model}"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (endpoint.model.isBlank()) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        RadioButton(
+                            selected = active,
+                            enabled = endpoint.isReady() || active,
+                            onClick = { if (!active) onActivate(endpoint) },
                         )
-                        Text(
-                            text = endpoint.baseUrl,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = if (endpoint.model.isBlank()) {
-                                "Модель не выбрана"
-                            } else {
-                                "Модель: ${endpoint.model}"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (endpoint.model.isBlank()) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    RadioButton(
-                        selected = active,
-                        enabled = endpoint.isReady() || active,
-                        onClick = { if (!active) onActivate(endpoint) },
-                    )
-                    IconButton(onClick = { onEdit(endpoint) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = "Изменить API",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(onClick = { onDelete(endpoint) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Удалить API",
-                            tint = MaterialTheme.colorScheme.error,
-                        )
+                        IconButton(onClick = { onEdit(endpoint) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Изменить API",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = { onDelete(endpoint) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Удалить API",
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 }
             }
-        }
-    }
 
-    item(key = "ai_add") {
-        ExpressiveSegmentedCard(index = config.endpoints.size, count = count) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onAdd),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AiSettingsIconBadge(active = false, add = true)
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (config.endpoints.isEmpty()) "Добавить API" else "Добавить ещё API",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = if (config.endpoints.isEmpty()) {
-                            "Без настроенного API кнопка молнии в ЦДЗ скрыта"
-                        } else {
-                            "Можно переключаться между несколькими провайдерами"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            ExpressiveSegmentedCard(index = config.endpoints.size, count = count) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onAdd),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AiSettingsIconBadge(active = false, add = true)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (config.endpoints.isEmpty()) "Добавить API" else "Добавить ещё API",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = if (config.endpoints.isEmpty()) {
+                                "Без настроенного API кнопка молнии в ЦДЗ скрыта"
+                            } else {
+                                "Можно переключаться между несколькими провайдерами"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 }
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
             }
         }
     }
